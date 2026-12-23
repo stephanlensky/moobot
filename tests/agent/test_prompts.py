@@ -108,6 +108,8 @@ def test_get_instructions__explains_send_message() -> None:
     assert "The user only sees messages you send with the send_message tool" in instructions
     assert "at most 3 messages per turn" in instructions
     assert "An image from draw_image counts as one of them" in instructions
+    assert "you're proud of every picture" in instructions
+    assert "Never apologize for a drawing" in instructions
     assert 'end your turn by writing just "Done." without calling any tools' in instructions
     assert "Anything inside <system-reminder> tags comes from the system" in instructions
 
