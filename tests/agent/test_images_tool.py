@@ -12,8 +12,8 @@ from pytest_mock import MockerFixture
 
 from moobot.agent.context import AgentContext, SentMessage
 from moobot.agent.tools import TOOLS
-from moobot.agent.tools.images import generate_image
-from moobot.constants import AGENT_IMAGE_FILENAME, AGENT_SEND_MESSAGE_LIMIT
+from moobot.agent.tools.images import generate_image, get_image_filename
+from moobot.constants import AGENT_SEND_MESSAGE_LIMIT
 from tests.agent.test_channels_tool import BOT_MEMBER, _get_guild, _get_text_channel
 
 IMAGE = b"\x89PNG fake image"
@@ -68,7 +68,7 @@ def test_generate_image__replies_with_image_and_text(images: AsyncMock) -> None:
     args, kwargs = message.reply.await_args
     assert args == ("look moo",)
     [file] = kwargs["files"]
-    assert file.filename == AGENT_IMAGE_FILENAME
+    assert file.filename == "moobot.png"
     assert file.fp.read() == IMAGE
     assert context.sent_messages == [
         SentMessage(id=1001, channel_id=1, text="look moo\n[image: a cow in a field]")
@@ -144,3 +144,16 @@ def test_generate_image__no_image_returned__returns_error(images: AsyncMock) -> 
         " sent."
     )
     message.reply.assert_not_awaited()
+
+
+@pytest.mark.parametrize(
+    ("image", "filename"),
+    [
+        (b"\x89PNG\r\n\x1a\n", "moobot.png"),
+        (b"RIFF\x84\xbd\x0b\x00WEBPVP8 ", "moobot.webp"),
+        (b"\xff\xd8\xff\xe0", "moobot.jpg"),
+        (b"unknown", "moobot.png"),
+    ],
+)
+def test_get_image_filename__uses_extension_for_image_format(image: bytes, filename: str) -> None:
+    assert get_image_filename(image) == filename

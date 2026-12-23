@@ -101,7 +101,7 @@ AGENT_HISTORY_MAX_LIMIT = 50
 AGENT_SEARCH_PAGE_SIZE = 25
 AGENT_SEARCH_MAX_OFFSET = 9975
 AGENT_SEARCH_INDEX_RETRY_LIMIT = 3
-AGENT_IMAGE_FILENAME = "moobot.png"
+AGENT_IMAGE_NAME = "moobot"
 AGENT_EVENT_CREATED_MESSAGES = [
     "ok {name} is on the calendar moo. dont be late",
     "mooo {name} is official now. its on teh calendar",

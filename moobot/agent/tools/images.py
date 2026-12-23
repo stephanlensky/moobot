@@ -9,10 +9,18 @@ from discord import File
 from moobot.agent.context import AgentContext
 from moobot.agent.model import get_client
 from moobot.agent.tools.messages import get_send_error, send_message_text
-from moobot.constants import AGENT_IMAGE_FILENAME, AGENT_SEND_MESSAGE_LIMIT
+from moobot.constants import AGENT_IMAGE_NAME, AGENT_SEND_MESSAGE_LIMIT
 from moobot.settings import get_settings
 
 settings = get_settings()
+
+
+def get_image_filename(image: bytes) -> str:
+    if image.startswith(b"\xff\xd8\xff"):
+        return f"{AGENT_IMAGE_NAME}.jpg"
+    if image[8:12] == b"WEBP":
+        return f"{AGENT_IMAGE_NAME}.webp"
+    return f"{AGENT_IMAGE_NAME}.png"
 
 
 async def get_image(prompt: str) -> bytes:
@@ -41,7 +49,7 @@ async def send_generated_image(
         context,
         text or "",
         channel_id,
-        files=[File(BytesIO(image), filename=AGENT_IMAGE_FILENAME)],
+        files=[File(BytesIO(image), filename=get_image_filename(image))],
         sent_text=f"{text or ''}\n[image: {prompt}]".strip(),
     )
 
