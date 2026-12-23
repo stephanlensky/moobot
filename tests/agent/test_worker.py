@@ -35,7 +35,14 @@ from moobot.db.crud.agent import (
     get_or_create_active_conversation,
     set_turn_running,
 )
-from moobot.db.models import AgentConversation, AgentTurn, AgentTurnStatus, MoobloomEvent
+from moobot.db.models import (
+    AgentConversation,
+    AgentTurn,
+    AgentTurnStatus,
+    MoobloomEvent,
+    MoobloomEventAttendanceType,
+    MoobloomEventRSVP,
+)
 from tests.agent.test_transcript import _get_transcript, _get_turn_items
 
 CHANNEL_ID = 1234
@@ -213,16 +220,22 @@ def test_worker__success__replies_and_completes_turn(
 
 
 def test_worker__event_channel__includes_event_in_prompt(
-    test_db_session: sessionmaker[Session], mocks: Mocks
+    test_db_session: sessionmaker[Session], mocks: Mocks, mocker: MockerFixture
 ) -> None:
+    mocker.patch("moobot.agent.tools.events.get_display_name", return_value="Bob")
     with test_db_session() as session:
+        event = MoobloomEvent(
+            name="Hayride",
+            start_date=date(2026, 10, 26),
+            end_date=date(2026, 10, 26),
+            location="Mapleview Farm",
+            channel_id=str(CHANNEL_ID),
+        )
+        session.add(event)
+        session.flush()
         session.add(
-            MoobloomEvent(
-                name="Hayride",
-                start_date=date(2026, 10, 26),
-                end_date=date(2026, 10, 26),
-                location="Mapleview Farm",
-                channel_id=str(CHANNEL_ID),
+            MoobloomEventRSVP(
+                user_id="7", event_id=event.id, attendance_type=MoobloomEventAttendanceType.YES
             )
         )
         session.commit()
@@ -233,6 +246,7 @@ def test_worker__event_channel__includes_event_in_prompt(
     assert "<event_context>" in prompt
     assert '"name": "Hayride"' in prompt
     assert '"location": "Mapleview Farm"' in prompt
+    assert '"attending": [{"name": "Bob", "user": "<@7>"}]' in prompt
 
 
 def test_worker__non_event_channel__omits_event_from_prompt(mocks: Mocks) -> None:

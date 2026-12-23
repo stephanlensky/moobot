@@ -261,7 +261,7 @@ class AgentWorker:
                         channel, message, turn.last_seen_message_id, self.get_bot_user()
                     )
                     with Session() as session:
-                        event = get_channel_event_data(session, channel_id)
+                        event = get_channel_event_data(session, self.bot.client, channel_id)
                     log_turn(
                         channel_id,
                         turn.id,
