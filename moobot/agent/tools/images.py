@@ -1,74 +1,84 @@
-import base64
+import asyncio
 from io import BytesIO
 from typing import Annotated
 
-import openai
 from agents import RunContextWrapper, function_tool
 from discord import File
 
 from moobot.agent.context import AgentContext
-from moobot.agent.model import get_client
+from moobot.agent.drawing import DrawingError, get_drawing
 from moobot.agent.tools.messages import get_send_error, send_message_text
-from moobot.constants import AGENT_IMAGE_NAME, AGENT_SEND_MESSAGE_LIMIT
-from moobot.settings import get_settings
-
-settings = get_settings()
-
-
-def get_image_filename(image: bytes) -> str:
-    if image.startswith(b"\xff\xd8\xff"):
-        return f"{AGENT_IMAGE_NAME}.jpg"
-    if image[8:12] == b"WEBP":
-        return f"{AGENT_IMAGE_NAME}.webp"
-    return f"{AGENT_IMAGE_NAME}.png"
+from moobot.constants import (
+    AGENT_DRAWING_BRUSH_LIMIT,
+    AGENT_DRAWING_COLORS,
+    AGENT_DRAWING_COMMAND_LIMIT,
+    AGENT_DRAWING_MAX_SIZE,
+    AGENT_DRAWING_MIN_SIZE,
+    AGENT_IMAGE_FILENAME,
+    AGENT_SEND_MESSAGE_LIMIT,
+)
 
 
-async def get_image(prompt: str) -> bytes:
-    response = await get_client().images.generate(
-        model=settings.agent_image_model, prompt=prompt, n=1
-    )
-    if not response.data or not response.data[0].b64_json:
-        raise ValueError("the image model didn't return an image")
-    return base64.b64decode(response.data[0].b64_json)
-
-
-async def send_generated_image(
-    context: AgentContext, prompt: str, text: str | None = None, channel_id: int | None = None
+async def send_drawing(
+    context: AgentContext,
+    subject: str,
+    width: int,
+    height: int,
+    program: str,
+    text: str | None = None,
+    channel_id: int | None = None,
 ) -> str:
     if channel_id is None:
         channel_id = context.channel_id
-    if not prompt.strip():
-        return "Error: the prompt is empty. Nothing was sent."
     if error := get_send_error(context, channel_id):
         return error
     try:
-        image = await get_image(prompt)
-    except (openai.APIError, ValueError) as error:
-        return f"Error: couldn't generate the image: {error}. Nothing was sent."
+        image = await asyncio.to_thread(get_drawing, width, height, program)
+    except DrawingError as error:
+        return f"Error: couldn't draw the image: {error}. Nothing was sent."
     return await send_message_text(
         context,
         text or "",
         channel_id,
-        files=[File(BytesIO(image), filename=get_image_filename(image))],
-        sent_text=f"{text or ''}\n[image: {prompt}]".strip(),
+        files=[File(BytesIO(image), filename=AGENT_IMAGE_FILENAME)],
+        sent_text=f"{text or ''}\n[drawing: {subject}]".strip(),
     )
 
 
 @function_tool(
     description_override=(
-        "Generate an image from a prompt and send it as a message, with optional text. It goes to"
-        " the current channel unless you pass channel_id. It counts as one of your"
+        "Draw a picture in a tiny paint program and send it as a message, with optional text. It"
+        " goes to the current channel unless you pass channel_id. It counts as one of your"
         f" {AGENT_SEND_MESSAGE_LIMIT} send_message messages for the turn, and the image message"
         " is a reply to the user just like send_message, so you don't need a separate"
-        " send_message for it. Only use it when a user asks for an image."
+        " send_message for it. Only use it when a user asks for an image.\n\n"
+        "The canvas starts white. Coordinates are pixels, with 0 0 at the top left corner, x"
+        " going right and y going down. The brush starts black with size 3. Write one command"
+        f" per line, at most {AGENT_DRAWING_COMMAND_LIMIT} commands. Lines starting with # are"
+        " ignored. These are the only commands:\n"
+        f"- color <name>: one of {', '.join(AGENT_DRAWING_COLORS)}\n"
+        f"- brush <size>: brush size, 1 to {AGENT_DRAWING_BRUSH_LIMIT} pixels\n"
+        "- line <x1> <y1> <x2> <y2>: a straight stroke\n"
+        "- curve <x1> <y1> <cx> <cy> <x2> <y2>: a stroke from x1 y1 to x2 y2 that bends toward"
+        " the control point cx cy\n"
+        "- rectangle <x1> <y1> <x2> <y2>: a rectangle outline between two corners\n"
+        "- ellipse <x1> <y1> <x2> <y2>: an ellipse outline inside that box\n"
+        "- dot <x> <y>: a single dab of the brush\n"
+        "- spray <x> <y>: a puff of spray paint\n"
+        "- fill <x> <y>: paint bucket, fills the area of the same color around x y\n"
+        "There is no text command: any words have to be drawn letter by letter with strokes."
     )
 )
-async def generate_image(
+async def draw_image(
     context: RunContextWrapper[AgentContext],
-    prompt: Annotated[
-        str,
-        "A detailed description of the image to generate: subject, setting, style and mood.",
+    subject: Annotated[str, "What you're drawing, in a few words."],
+    width: Annotated[
+        int, f"Canvas width in pixels, {AGENT_DRAWING_MIN_SIZE} to {AGENT_DRAWING_MAX_SIZE}."
     ],
+    height: Annotated[
+        int, f"Canvas height in pixels, {AGENT_DRAWING_MIN_SIZE} to {AGENT_DRAWING_MAX_SIZE}."
+    ],
+    program: Annotated[str, "The drawing commands, one per line."],
     text: Annotated[
         str | None,
         "Text to send with the image, in Discord markdown and your usual voice.",
@@ -79,4 +89,4 @@ async def generate_image(
         " you to post somewhere else. Leave it out to send in the current channel.",
     ] = None,
 ) -> str:
-    return await send_generated_image(context.context, prompt, text, channel_id)
+    return await send_drawing(context.context, subject, width, height, program, text, channel_id)

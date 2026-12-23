@@ -86,7 +86,7 @@ def test_search_messages__no_channels__searches_every_readable_channel() -> None
 
     result = json.loads(_invoke(context, query="cabin"))
 
-    route = request.await_args.args[0]
+    route = request.await_args_list[0].args[0]
     assert route.path == "/guilds/{guild_id}/messages/search"
     assert route.url.endswith("/guilds/5/messages/search")
     assert _get_params(request) == [

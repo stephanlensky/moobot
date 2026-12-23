@@ -71,7 +71,7 @@ def _create_event(session: sessionmaker[Session], **kwargs: Any) -> int:
 def test_tools__includes_event_action_tools() -> None:
     assert [tool.name for tool in TOOLS] == [
         "send_message",
-        "generate_image",
+        "draw_image",
         "add_reactions",
         "get_reactions",
         "get_channel_history",

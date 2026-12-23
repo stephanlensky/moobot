@@ -53,7 +53,6 @@ class Settings(BaseSettings):
     litellm_api_key: str | None = None
     agent_model: str = "openrouter/deepseek/deepseek-v4.1-flash-1214"
     agent_max_turns: int = 10
-    agent_image_model: str = "openrouter/meta/muse-image-2"
     agent_blocked_channel_ids: list[int] = []
 
     # s3 storage for agent transcripts

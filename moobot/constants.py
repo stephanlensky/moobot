@@ -101,7 +101,27 @@ AGENT_HISTORY_MAX_LIMIT = 50
 AGENT_SEARCH_PAGE_SIZE = 25
 AGENT_SEARCH_MAX_OFFSET = 9975
 AGENT_SEARCH_INDEX_RETRY_LIMIT = 3
-AGENT_IMAGE_NAME = "moobot"
+AGENT_IMAGE_FILENAME = "moobot.png"
+AGENT_DRAWING_MIN_SIZE = 32
+AGENT_DRAWING_MAX_SIZE = 800
+AGENT_DRAWING_DISPLAY_SIZE = 512
+AGENT_DRAWING_COMMAND_LIMIT = 300
+AGENT_DRAWING_COORDINATE_LIMIT = 10000
+AGENT_DRAWING_BRUSH_LIMIT = 40
+AGENT_DRAWING_COLORS = {
+    "black": (0, 0, 0),
+    "white": (255, 255, 255),
+    "gray": (127, 127, 127),
+    "red": (237, 28, 36),
+    "orange": (255, 127, 39),
+    "yellow": (255, 242, 0),
+    "green": (34, 177, 76),
+    "blue": (63, 72, 204),
+    "sky": (0, 162, 232),
+    "purple": (163, 73, 164),
+    "pink": (255, 174, 201),
+    "brown": (185, 122, 87),
+}
 AGENT_EVENT_CREATED_MESSAGES = [
     "ok {name} is on the calendar moo. dont be late",
     "mooo {name} is official now. its on teh calendar",
