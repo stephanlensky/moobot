@@ -27,7 +27,7 @@ from moobot.agent.messages import send_views
 from moobot.agent.prompts import get_turn_input
 from moobot.agent.tools.events import get_channel_event_data
 from moobot.agent.tools.messages import send_message_text
-from moobot.agent.transcript import get_transcript_start_index
+from moobot.agent.transcript import get_system_reminder, get_transcript_start_index
 from moobot.constants import (
     AGENT_EMPTY_OUTPUT_MESSAGE,
     AGENT_REPLY_ALLOWED_MENTIONS,
@@ -149,7 +149,8 @@ class AgentWorker:
                     return
                 transcript = await get_transcript(transcript_key)
                 await set_transcript(
-                    transcript_key, [*transcript, {"role": "user", "content": text}]
+                    transcript_key,
+                    [*transcript, {"role": "user", "content": get_system_reminder(text)}],
                 )
             log_channel(channel_id, f"Added transcript note to {transcript_key}:\n{text}")
         except Exception:
@@ -335,7 +336,9 @@ class AgentWorker:
             log_turn(
                 channel_id, turn_id, "Agent finished without calling send_message, reminding it"
             )
-            result = await continue_turn(result, AGENT_SEND_MESSAGE_REMINDER, context)
+            result = await continue_turn(
+                result, get_system_reminder(AGENT_SEND_MESSAGE_REMINDER), context
+            )
             log_run_items(channel_id, turn_id, result.new_items)
         if not context.sent_messages:
             _logger.warning(

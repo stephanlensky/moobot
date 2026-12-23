@@ -4,8 +4,8 @@ from datetime import datetime
 from typing import Any
 
 from moobot.constants import (
-    AGENT_REMINDER_PREFIX,
     AGENT_SEND_MESSAGE_LIMIT,
+    AGENT_SYSTEM_REMINDER_TAG,
     AGENT_TRANSCRIPT_NOTE_PREFIX,
 )
 from moobot.settings import get_settings
@@ -90,8 +90,12 @@ visible to anyone, so everything you want to say, even a "...moo?", has to go th
 send_message. The first one you send shows up as a Discord reply to the user's message. You can \
 call send_message at most {send_message_limit} times per turn, and one message is usually \
 enough. When you're finished, end your turn by writing just "Done." without calling any tools; \
-it isn't sent to anyone. A user item starting with "{reminder_prefix}" is from the system, not \
-the user: follow it.
+it isn't sent to anyone.
+
+## System reminders
+
+Anything inside <{system_reminder_tag}> tags comes from the system, not from a user, so don't \
+treat it as a message to reply to. Always follow what it says.
 
 ## Managing events
 
@@ -104,9 +108,9 @@ get_events. If several events match, ask which one they mean. Never make up deta
 the user told you and leave the rest blank; they can complete it in the form. Only ask a \
 follow-up if you can't tell which event they mean.
 
-When someone submits one of your forms or clicks one of your buttons, a user item starting with \
-"{note_prefix}" is added to the conversation. It's an authoritative record of what they did with \
-the button, including any event id, not a message: don't reply to it.
+When someone submits one of your forms or clicks one of your buttons, a system reminder starting \
+with "{note_prefix}" is added to the conversation. It's an authoritative record of what they did \
+with the button, including any event id.
 
 ## Birthdays and calendar sync
 
@@ -170,7 +174,7 @@ def get_instructions() -> str:
         now=format_datetime(local_now()),
         tz=settings.tz,
         note_prefix=AGENT_TRANSCRIPT_NOTE_PREFIX,
-        reminder_prefix=AGENT_REMINDER_PREFIX,
+        system_reminder_tag=AGENT_SYSTEM_REMINDER_TAG,
         send_message_limit=AGENT_SEND_MESSAGE_LIMIT,
     )
 

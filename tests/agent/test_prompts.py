@@ -73,7 +73,7 @@ def test_get_turn_input__event__includes_event_before_channel_messages() -> None
 def test_get_instructions__explains_transcript_notes() -> None:
     instructions = get_instructions()
 
-    assert 'a user item starting with "[Button update, not a message]"' in instructions
+    assert 'a system reminder starting with "Button update:"' in instructions
     assert "authoritative record" in instructions
 
 
@@ -83,4 +83,4 @@ def test_get_instructions__explains_send_message() -> None:
     assert "The user only sees messages you send with the send_message tool" in instructions
     assert "at most 3 times per turn" in instructions
     assert 'end your turn by writing just "Done." without calling any tools' in instructions
-    assert '"[Reminder, not a message]" is from the system' in instructions
+    assert "Anything inside <system-reminder> tags comes from the system" in instructions

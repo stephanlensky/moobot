@@ -21,6 +21,7 @@ from sqlalchemy.orm import Session, sessionmaker
 
 from moobot.agent.context import AgentContext
 from moobot.agent.tools.messages import send_message_text
+from moobot.agent.transcript import get_system_reminder
 from moobot.agent.worker import AgentWorker, log_run_items
 from moobot.constants import (
     AGENT_EMPTY_OUTPUT_MESSAGE,
@@ -311,7 +312,7 @@ def test_worker__no_send__reminds_agent_and_saves_continued_transcript(
     result, user_input, context = mocks.continue_turn.await_args_list[0].args
     mocks.continue_turn.assert_awaited_once()
     assert result is first_result
-    assert user_input == AGENT_SEND_MESSAGE_REMINDER
+    assert user_input == get_system_reminder(AGENT_SEND_MESSAGE_REMINDER)
     assert context.message is message
     message.reply.assert_awaited_once_with("Moo!", allowed_mentions=AGENT_REPLY_ALLOWED_MENTIONS)
     mocks.set_transcript.assert_awaited_once_with(
@@ -618,7 +619,7 @@ def test_worker__failure_after_tool_queues_view__sends_no_view(
     )
 
 
-NOTE = '[Button update, not a message] Alice (@alice, <@42>) created the event "Hayride" (id 1)'
+NOTE = 'Button update: Alice (@alice, <@42>) created the event "Hayride" (id 1)'
 
 
 def _get_stored_transcripts(mocks: Mocks) -> dict[str, list]:
@@ -645,7 +646,10 @@ def test_add_transcript_note__active_conversation__appends_note_without_running_
     with caplog.at_level(logging.INFO, logger="moobot.agent.worker"):
         asyncio.run(mocks.worker.add_transcript_note(CHANNEL_ID, NOTE))
 
-    assert transcripts["conversations/1.json"] == [*TRANSCRIPT, {"role": "user", "content": NOTE}]
+    assert transcripts["conversations/1.json"] == [
+        *TRANSCRIPT,
+        {"role": "user", "content": get_system_reminder(NOTE)},
+    ]
     mocks.run_turn.assert_not_awaited()
     assert _get_turns(test_db_session) == []
     assert f"[channel {CHANNEL_ID}] {NOTE}" in caplog.messages[-1]
@@ -663,7 +667,9 @@ def test_add_transcript_note__cleared_conversation__uses_active_conversation(
     asyncio.run(mocks.worker.add_transcript_note(CHANNEL_ID, NOTE))
 
     assert transcripts["conversations/1.json"] == TRANSCRIPT
-    assert transcripts["conversations/2.json"] == [{"role": "user", "content": NOTE}]
+    assert transcripts["conversations/2.json"] == [
+        {"role": "user", "content": get_system_reminder(NOTE)}
+    ]
 
 
 def test_add_transcript_note__no_active_conversation__does_nothing(
@@ -724,5 +730,5 @@ def test_add_transcript_note__during_turn__waits_for_turn_and_keeps_both(
 
     assert transcripts["conversations/1.json"] == [
         *NEW_TRANSCRIPT,
-        {"role": "user", "content": NOTE},
+        {"role": "user", "content": get_system_reminder(NOTE)},
     ]

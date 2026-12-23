@@ -39,7 +39,7 @@ from moobot.discord.views.event_modal import CreateEventModal, EventTime
 AUTHOR_ID = 42
 OTHER_USER_ID = 7
 CHANNEL_ID = 1234
-NOTE_PREFIX = "[Button update, not a message]"
+NOTE_PREFIX = "Button update:"
 SEPTEMBER_21_TIME = EventTime(
     start_date=date(2026, 9, 21),
     start_time=datetime(2026, 9, 21, 19),  # noqa: DTZ001

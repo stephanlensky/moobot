@@ -1,11 +1,15 @@
 from agents import TResponseInputItem
 
 from moobot.agent.transcript import (
+    get_system_reminder,
     get_transcript_start_index,
     is_transcript_note,
     is_user_message,
 )
 from moobot.constants import AGENT_SEND_MESSAGE_REMINDER
+
+NOTE = get_system_reminder("Button update: Alice created the event")
+REMINDER = get_system_reminder(AGENT_SEND_MESSAGE_REMINDER)
 
 
 def _get_turn_items(index: int) -> list[TResponseInputItem]:
@@ -72,18 +76,15 @@ def test_get_transcript_start_index__keeps_tool_calls_with_outputs() -> None:
 
 
 def test_is_transcript_note__detects_only_notes() -> None:
-    assert is_transcript_note(
-        {"role": "user", "content": "[Button update, not a message] Alice created the event"}
-    )
+    assert is_transcript_note({"role": "user", "content": NOTE})
+    assert is_transcript_note({"role": "user", "content": REMINDER})
+    assert not is_transcript_note({"role": "user", "content": "Button update: Alice created it"})
     assert not is_transcript_note({"role": "user", "content": "question 0"})
     assert not is_transcript_note(_get_turn_items(0)[4])
 
 
 def test_get_transcript_start_index__notes__do_not_count_as_turns() -> None:
-    note: TResponseInputItem = {
-        "role": "user",
-        "content": "[Button update, not a message] Alice created the event",
-    }
+    note: TResponseInputItem = {"role": "user", "content": NOTE}
     transcript = [*_get_turn_items(0), note, *_get_turn_items(1), note, *_get_turn_items(2)]
 
     assert get_transcript_start_index(transcript, turn_limit=3) == 0
@@ -91,9 +92,13 @@ def test_get_transcript_start_index__notes__do_not_count_as_turns() -> None:
 
 
 def test_get_transcript_start_index__reminders__do_not_count_as_turns() -> None:
-    reminder: TResponseInputItem = {"role": "user", "content": AGENT_SEND_MESSAGE_REMINDER}
+    reminder: TResponseInputItem = {"role": "user", "content": REMINDER}
     transcript = [*_get_turn_items(0), reminder, *_get_turn_items(1), reminder]
 
     assert is_transcript_note(reminder)
     assert get_transcript_start_index(transcript, turn_limit=2) == 0
     assert get_transcript_start_index(transcript, turn_limit=1) == 6
+
+
+def test_get_system_reminder__wraps_text_in_tags() -> None:
+    assert get_system_reminder("moo") == "<system-reminder>\nmoo\n</system-reminder>"

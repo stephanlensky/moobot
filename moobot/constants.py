@@ -85,10 +85,10 @@ AGENT_ACTION_ALREADY_USED_MESSAGE = "mooo that button already got used"
 AGENT_REPLY_ALLOWED_MENTIONS = AllowedMentions(
     everyone=False, roles=False, users=True, replied_user=True
 )
-AGENT_TRANSCRIPT_NOTE_PREFIX = "[Button update, not a message]"
-AGENT_REMINDER_PREFIX = "[Reminder, not a message]"
+AGENT_TRANSCRIPT_NOTE_PREFIX = "Button update:"
+AGENT_SYSTEM_REMINDER_TAG = "system-reminder"
 AGENT_SEND_MESSAGE_REMINDER = (
-    f"{AGENT_REMINDER_PREFIX} You finished without calling send_message, so the user saw nothing."
+    "You finished without calling send_message, so the user saw nothing."
     ' Send your reply with send_message now, then say "Done."'
 )
 AGENT_SEND_MESSAGE_LIMIT = 3
