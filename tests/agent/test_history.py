@@ -34,6 +34,7 @@ def _get_message(
     content: str,
     mentions: list[MagicMock] | None = None,
     created_at: datetime = CREATED_AT,
+    reactions: list[MagicMock] | None = None,
 ) -> MagicMock:
     return MagicMock(
         id=message_id,
@@ -41,6 +42,7 @@ def _get_message(
         content=content,
         mentions=mentions or [],
         created_at=created_at,
+        reactions=reactions or [],
     )
 
 
@@ -101,6 +103,7 @@ def test_get_channel_context__filters_and_orders_oldest_first() -> None:
 
     assert channel_messages == [
         ChannelMessage(
+            id=11,
             author_name="Alice",
             author_username="alice",
             author_id=1,
@@ -108,6 +111,7 @@ def test_get_channel_context__filters_and_orders_oldest_first() -> None:
             content="hayride at 6?",
         ),
         ChannelMessage(
+            id=12,
             author_name="Alice",
             author_username="alice",
             author_id=1,
@@ -115,6 +119,7 @@ def test_get_channel_context__filters_and_orders_oldest_first() -> None:
             content="@Moobot moo?",
         ),
         ChannelMessage(
+            id=15,
             author_name="Bob",
             author_username="bob",
             author_id=2,
@@ -138,6 +143,7 @@ def test_get_channel_context__bot_message_not_in_transcript__is_included() -> No
 
     assert channel_messages == [
         ChannelMessage(
+            id=11,
             author_name="Moobot",
             author_username="moobot",
             author_id=BOT_USER_ID,
@@ -176,3 +182,14 @@ def test_get_channel_context__forbidden__returns_no_messages() -> None:
     channel.history = MagicMock(return_value=_raise_forbidden())
 
     assert asyncio.run(get_channel_context(channel, before, None, set(), BOT_USER)) == []
+
+
+def test_get_channel_context__reactions__includes_emoji_counts() -> None:
+    before = _get_message(20, ALICE, "<@999> who's winning?", mentions=[BOT_USER])
+    reactions = [MagicMock(emoji="🍕", count=3), MagicMock(emoji="🌮", count=1)]
+    channel = _get_channel([_get_message(11, BOB, "pizza or tacos?", reactions=reactions)])
+
+    [channel_message] = asyncio.run(get_channel_context(channel, before, None, set(), BOT_USER))
+
+    assert channel_message.id == 11
+    assert channel_message.reactions == ["🍕 3", "🌮 1"]

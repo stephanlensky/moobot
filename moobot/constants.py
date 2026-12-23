@@ -23,7 +23,7 @@ GOOGLE_CALENDAR_SYNC_TOKEN_NOT_AUTHORIZED = (
 )
 
 DISCORD_MESSAGE_LENGTH_LIMIT = 2000
-AGENT_CONTEXT_MESSAGE_LIMIT = 15
+AGENT_CONTEXT_MESSAGE_LIMIT = 25
 AGENT_TRANSCRIPT_TURN_LIMIT = 30
 AGENT_TURN_FAILED_MESSAGE = "Sorry {mention}! Something went wrong while I was working on that."
 AGENT_EMPTY_OUTPUT_MESSAGE = "moo?? i forgot what i was gonna say"
@@ -95,6 +95,7 @@ AGENT_SEND_MESSAGE_REMINDER = (
 AGENT_SEND_MESSAGE_LIMIT = 3
 AGENT_SEND_MESSAGE_RETRY_LIMIT = 2
 AGENT_REACTION_LIMIT = 20
+AGENT_REACTION_USER_LIMIT = 50
 AGENT_EVENT_CREATED_MESSAGES = [
     "ok {name} is on the calendar moo. dont be late",
     "mooo {name} is official now. its on teh calendar",

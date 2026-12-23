@@ -1,13 +1,18 @@
-from typing import Annotated
+import json
+from typing import Annotated, Any
 
 import discord
 from agents import RunContextWrapper, function_tool
-from discord import PartialEmoji
+from discord import PartialEmoji, Reaction
 
 from moobot.agent.context import AgentContext
-from moobot.agent.tools.channels import get_channel_error, get_sendable_channel
-from moobot.constants import AGENT_REACTION_LIMIT
-from moobot.util.discord import channel_mention
+from moobot.agent.tools.channels import (
+    get_channel_error,
+    get_readable_channel,
+    get_sendable_channel,
+)
+from moobot.constants import AGENT_REACTION_LIMIT, AGENT_REACTION_USER_LIMIT
+from moobot.util.discord import channel_mention, mention
 
 UNKNOWN_EMOJI_ERROR_CODE = 10014
 
@@ -89,3 +94,72 @@ async def add_reactions(
     ] = None,
 ) -> str:
     return await add_message_reactions(context.context, message_id, emoji, channel_id)
+
+
+async def get_reaction_data(reaction: Reaction) -> dict[str, Any]:
+    users = [user async for user in reaction.users(limit=AGENT_REACTION_USER_LIMIT)]
+    return {
+        "emoji": str(reaction.emoji),
+        "count": reaction.count,
+        "includes_you": reaction.me,
+        "users": [{"name": user.display_name, "user": mention(str(user.id))} for user in users],
+    }
+
+
+async def get_message_reactions(
+    context: AgentContext, message_id: int, channel_id: int | None = None
+) -> str:
+    if channel_id is None:
+        channel_id = context.channel_id
+    channel = (
+        context.message.channel
+        if channel_id == context.channel_id
+        else get_readable_channel(context, channel_id)
+    )
+    if channel is None:
+        return (
+            f"Error: {channel_mention(str(channel_id))} isn't a text channel in this server that"
+            " you and the user can both read."
+        )
+    try:
+        message = await channel.fetch_message(message_id)
+        reactions = [await get_reaction_data(reaction) for reaction in message.reactions]
+    except discord.NotFound:
+        return (
+            f"Error: there's no message with id {message_id} in {channel_mention(str(channel_id))}."
+        )
+    except discord.HTTPException as error:
+        return f"Error: couldn't get the reactions on message {message_id}: {error.text or error.status}."
+    return json.dumps(
+        {
+            "message_id": message.id,
+            "author": {
+                "name": message.author.display_name,
+                "user": mention(str(message.author.id)),
+            },
+            "content": message.content,
+            "reactions": reactions,
+        }
+    )
+
+
+@function_tool(
+    description_override=(
+        "Get the reactions on a message: each emoji, how many people reacted with it, whether you"
+        f" did, and who reacted (up to {AGENT_REACTION_USER_LIMIT} people per emoji). The message is"
+        " looked up in the current channel unless you pass channel_id. Use it to count poll votes"
+        " or answer questions about who reacted to a message."
+    )
+)
+async def get_reactions(
+    context: RunContextWrapper[AgentContext],
+    message_id: Annotated[
+        int,
+        "The message id, from send_message's 'Sent as message <id>' or a channel context message.",
+    ],
+    channel_id: Annotated[
+        int | None,
+        "The id of the channel the message is in, if it isn't the current channel.",
+    ] = None,
+) -> str:
+    return await get_message_reactions(context.context, message_id, channel_id)

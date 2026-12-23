@@ -83,11 +83,13 @@ async def get_channel_context(
             continue
         channel_messages.append(
             ChannelMessage(
+                id=message.id,
                 author_name=message.author.display_name,
                 author_username=message.author.name,
                 author_id=message.author.id,
                 created_at=message.created_at,
                 content=content,
+                reactions=[f"{reaction.emoji} {reaction.count}" for reaction in message.reactions],
             )
         )
     return channel_messages

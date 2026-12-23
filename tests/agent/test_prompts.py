@@ -35,9 +35,17 @@ def test_get_turn_input__no_channel_messages__only_includes_channel_and_message(
 def test_get_turn_input__channel_messages__includes_context_before_message() -> None:
     channel_messages = [
         ChannelMessage(
-            "Bob", "bob", 2, datetime(2026, 10, 25, 18, 1, tzinfo=UTC), "hayride anyone?"
+            11, "Bob", "bob", 2, datetime(2026, 10, 25, 18, 1, tzinfo=UTC), "hayride anyone?"
         ),
-        ChannelMessage("Carol", "carol", 3, datetime(2026, 10, 25, 18, 3, tzinfo=UTC), "maybe!"),
+        ChannelMessage(
+            12,
+            "Carol",
+            "carol",
+            3,
+            datetime(2026, 10, 25, 18, 3, tzinfo=UTC),
+            "maybe!",
+            ["🍕 3", "🌮 1"],
+        ),
     ]
 
     turn_input = get_turn_input(
@@ -48,8 +56,9 @@ def test_get_turn_input__channel_messages__includes_context_before_message() -> 
         CHANNEL_SECTION
         + "Recent channel messages, oldest first. Background only, don't reply to these:\n"
         "<channel_context>\n"
-        "[Sun. October 25, 2026 2:01 PM] Bob (@bob, <@2>): hayride anyone?\n"
-        "[Sun. October 25, 2026 2:03 PM] Carol (@carol, <@3>): maybe!\n"
+        "[Sun. October 25, 2026 2:01 PM] (message 11) Bob (@bob, <@2>): hayride anyone?\n"
+        "[Sun. October 25, 2026 2:03 PM] (message 12) Carol (@carol, <@3>): maybe!"
+        " [reactions: 🍕 3, 🌮 1]\n"
         "</channel_context>\n"
         "\n"
         "The message to reply to, from Alice (@alice, <@123>):\n"
@@ -60,7 +69,7 @@ def test_get_turn_input__channel_messages__includes_context_before_message() -> 
 def test_get_turn_input__event__includes_event_before_channel_messages() -> None:
     channel_messages = [
         ChannelMessage(
-            "Bob", "bob", 2, datetime(2026, 10, 25, 18, 1, tzinfo=UTC), "hayride anyone?"
+            11, "Bob", "bob", 2, datetime(2026, 10, 25, 18, 1, tzinfo=UTC), "hayride anyone?"
         ),
     ]
     event = {"id": 7, "name": "Hayride", "location": "Mapleview Farm"}
@@ -78,7 +87,7 @@ def test_get_turn_input__event__includes_event_before_channel_messages() -> None
         "\n"
         "Recent channel messages, oldest first. Background only, don't reply to these:\n"
         "<channel_context>\n"
-        "[Sun. October 25, 2026 2:01 PM] Bob (@bob, <@2>): hayride anyone?\n"
+        "[Sun. October 25, 2026 2:01 PM] (message 11) Bob (@bob, <@2>): hayride anyone?\n"
         "</channel_context>\n"
         "\n"
         "The message to reply to, from Alice (@alice, <@123>):\n"

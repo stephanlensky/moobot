@@ -72,6 +72,7 @@ def test_tools__includes_event_action_tools() -> None:
     assert [tool.name for tool in TOOLS] == [
         "send_message",
         "add_reactions",
+        "get_reactions",
         "get_events",
         "create_event",
         "update_event",

@@ -33,7 +33,11 @@ def _get_text_channel(
     if category is not None:
         channel.category = MagicMock()
         channel.category.name = category
-    channel.permissions_for.side_effect = lambda member: MagicMock(send_messages=member in members)
+    channel.permissions_for.side_effect = lambda member: MagicMock(
+        send_messages=member in members,
+        view_channel=member in members,
+        read_message_history=member in members,
+    )
     channel.send = AsyncMock(side_effect=lambda *args, **kwargs: MagicMock(id=channel_id * 10))
     return channel
 

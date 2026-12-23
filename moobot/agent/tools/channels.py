@@ -27,6 +27,24 @@ def get_sendable_channels(context: AgentContext) -> list[TextChannel]:
     ]
 
 
+def can_read(channel: TextChannel, member: Member) -> bool:
+    permissions = channel.permissions_for(member)
+    return permissions.view_channel and permissions.read_message_history
+
+
+def get_readable_channel(context: AgentContext, channel_id: int) -> TextChannel | None:
+    guild = context.message.guild
+    if guild is None:
+        return None
+    author = guild.get_member(context.author_id)
+    channel = guild.get_channel(channel_id)
+    if author is None or not isinstance(channel, TextChannel):
+        return None
+    if not can_read(channel, guild.me) or not can_read(channel, author):
+        return None
+    return channel
+
+
 def get_sendable_channel(context: AgentContext, channel_id: int) -> TextChannel | None:
     return next(
         (channel for channel in get_sendable_channels(context) if channel.id == channel_id), None

@@ -10,7 +10,7 @@ from discord import PartialEmoji
 
 from moobot.agent.context import AgentContext
 from moobot.agent.tools import TOOLS
-from moobot.agent.tools.reactions import add_reactions
+from moobot.agent.tools.reactions import add_reactions, get_reactions
 from moobot.constants import AGENT_REACTION_LIMIT
 from tests.agent.test_channels_tool import _get_guild, _get_text_channel
 
@@ -177,3 +177,96 @@ def test_add_reactions__unknown_channel__returns_error_without_reacting() -> Non
     )
     fetch_message.assert_not_awaited()
     target.add_reaction.assert_not_awaited()
+
+
+async def _iterate_users(users: list[MagicMock]) -> Any:
+    for user in users:
+        yield user
+
+
+def _get_reaction(emoji: str, users: list[MagicMock], me: bool = False) -> MagicMock:
+    reaction = MagicMock(emoji=emoji, count=len(users), me=me)
+    reaction.users = MagicMock(side_effect=lambda **kwargs: _iterate_users(users))
+    return reaction
+
+
+def _get_user(user_id: int, name: str) -> MagicMock:
+    return MagicMock(id=user_id, display_name=name)
+
+
+def test_tools__includes_get_reactions() -> None:
+    assert get_reactions in TOOLS
+
+
+def test_get_reactions__returns_emoji_counts_and_users() -> None:
+    context, fetch_message, target = _get_context()
+    bot = _get_user(999, "Moobot")
+    target.author = bot
+    target.content = "🍕 pizza\n🌮 tacos"
+    target.reactions = [
+        _get_reaction("🍕", [bot, _get_user(42, "Alice"), _get_user(43, "Bob")], me=True),
+        _get_reaction("🌮", [bot], me=True),
+    ]
+
+    result = json.loads(_invoke(get_reactions, context, message_id=555))
+
+    fetch_message.assert_awaited_once_with(555)
+    assert result == {
+        "message_id": 555,
+        "author": {"name": "Moobot", "user": "<@999>"},
+        "content": "🍕 pizza\n🌮 tacos",
+        "reactions": [
+            {
+                "emoji": "🍕",
+                "count": 3,
+                "includes_you": True,
+                "users": [
+                    {"name": "Moobot", "user": "<@999>"},
+                    {"name": "Alice", "user": "<@42>"},
+                    {"name": "Bob", "user": "<@43>"},
+                ],
+            },
+            {
+                "emoji": "🌮",
+                "count": 1,
+                "includes_you": True,
+                "users": [{"name": "Moobot", "user": "<@999>"}],
+            },
+        ],
+    }
+
+
+def test_get_reactions__unknown_message__returns_error() -> None:
+    context, fetch_message, _ = _get_context()
+    fetch_message.side_effect = discord.NotFound(MagicMock(status=404, reason="Not Found"), "")
+
+    result = _invoke(get_reactions, context, message_id=555)
+
+    assert result == "Error: there's no message with id 555 in <#1>."
+
+
+def test_get_reactions__other_channel__reads_it_there() -> None:
+    context, _, _ = _get_context()
+    channel = cast(MagicMock, context.message.guild).text_channels[0]
+    other_message = MagicMock(id=777, author=_get_user(42, "Alice"), content="lunch?")
+    other_message.reactions = [_get_reaction("👍", [_get_user(43, "Bob")])]
+    channel.fetch_message = AsyncMock(return_value=other_message)
+    cast(MagicMock, context.message.guild).get_channel.side_effect = lambda channel_id: (
+        channel if channel_id == 10 else None
+    )
+
+    result = json.loads(_invoke(get_reactions, context, message_id=777, channel_id=10))
+
+    channel.fetch_message.assert_awaited_once_with(777)
+    assert result["reactions"][0]["users"] == [{"name": "Bob", "user": "<@43>"}]
+
+
+def test_get_reactions__unreadable_channel__returns_error() -> None:
+    context, _, _ = _get_context()
+    cast(MagicMock, context.message.guild).get_channel.return_value = None
+
+    result = _invoke(get_reactions, context, message_id=777, channel_id=30)
+
+    assert result == (
+        "Error: <#30> isn't a text channel in this server that you and the user can both read."
+    )

@@ -7,11 +7,12 @@ from moobot.agent.tools.event_actions import create_event, delete_event, update_
 from moobot.agent.tools.events import get_events
 from moobot.agent.tools.members import get_members
 from moobot.agent.tools.messages import send_message
-from moobot.agent.tools.reactions import add_reactions
+from moobot.agent.tools.reactions import add_reactions, get_reactions
 
 TOOLS: list[Tool] = [
     send_message,
     add_reactions,
+    get_reactions,
     get_events,
     create_event,
     update_event,

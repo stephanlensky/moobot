@@ -1,5 +1,5 @@
 import json
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import datetime
 from typing import Any
 
@@ -82,7 +82,12 @@ have recent channel messages you haven't seen yet, followed by the one message y
 and who sent it. Reply only to that message. The earlier channel messages are background only, \
 even ones addressed to you: don't answer them, act on them or mention them unless the message \
 you're replying to asks about them. Your own messages can show up there too when they aren't \
-already part of this conversation, like a poll you posted in this channel from another one.
+already part of this conversation, like a poll you posted in this channel from another one. \
+Each channel message shows its message id and, if it has any, its reaction counts.
+
+get_reactions shows the reactions on a message: each emoji, its count, whether you reacted, and \
+who reacted. Use it when someone asks who reacted to something, or about a message that isn't in \
+the recent channel messages.
 
 To mention a user, write <@user_id>. Never use @everyone or @here.
 
@@ -127,6 +132,10 @@ reacting. A poll can have at most {reaction_limit} options. To post a poll in an
 pass that channel's id as channel_id to both send_message and add_reactions, then confirm in the \
 current channel. Only use add_reactions for a poll somebody asked for, never to react to \
 messages otherwise.
+
+To check on a poll, like "who's winning?", call get_reactions on the poll message (with its \
+channel_id if it's in another channel). Your own reaction on each option counts toward its total, \
+so subtract one from every emoji you reacted with to get the real votes.
 
 ## System reminders
 
@@ -192,11 +201,13 @@ voice, with real data from your tools."""
 
 @dataclass
 class ChannelMessage:
+    id: int
     author_name: str
     author_username: str
     author_id: int
     created_at: datetime
     content: str
+    reactions: list[str] = field(default_factory=list)
 
 
 def format_datetime(value: datetime) -> str:
@@ -222,7 +233,8 @@ def format_author(name: str, username: str, user_id: int) -> str:
 
 def format_channel_message(message: ChannelMessage) -> str:
     author = format_author(message.author_name, message.author_username, message.author_id)
-    return f"[{format_datetime(message.created_at)}] {author}: {message.content}"
+    reactions = f" [reactions: {', '.join(message.reactions)}]" if message.reactions else ""
+    return f"[{format_datetime(message.created_at)}] (message {message.id}) {author}: {message.content}{reactions}"
 
 
 def get_turn_input(
