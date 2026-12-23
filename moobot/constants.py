@@ -88,8 +88,9 @@ AGENT_REPLY_ALLOWED_MENTIONS = AllowedMentions(
 AGENT_TRANSCRIPT_NOTE_PREFIX = "Button update:"
 AGENT_SYSTEM_REMINDER_TAG = "system-reminder"
 AGENT_SEND_MESSAGE_REMINDER = (
-    "You finished without calling send_message, so the user saw nothing."
-    ' Send your reply with send_message now, then say "Done."'
+    "Your reply was not sent. Text you write outside of send_message is never shown to anyone,"
+    " so the user saw nothing. Call the send_message tool now with the message you want them to"
+    ' see, then write just "Done."'
 )
 AGENT_SEND_MESSAGE_LIMIT = 3
 AGENT_SEND_MESSAGE_RETRY_LIMIT = 2

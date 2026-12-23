@@ -1,4 +1,13 @@
-from agents import Agent, RunContextWrapper, RunHooks, Runner, RunResult, Tool, TResponseInputItem
+from agents import (
+    Agent,
+    ModelSettings,
+    RunContextWrapper,
+    RunHooks,
+    Runner,
+    RunResult,
+    Tool,
+    TResponseInputItem,
+)
 
 from moobot.agent.context import AgentContext
 from moobot.agent.model import get_model
@@ -28,6 +37,7 @@ def get_agent() -> Agent[AgentContext]:
         instructions=_get_instructions,
         model=get_model(),
         tools=TOOLS,
+        model_settings=ModelSettings(tool_choice="required"),
     )
 
 

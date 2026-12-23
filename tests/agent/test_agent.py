@@ -16,7 +16,7 @@ from openai.types.responses import (
 from pytest_mock import MockerFixture
 from sqlalchemy.orm import Session, sessionmaker
 
-from moobot.agent.agent import continue_turn, run_turn
+from moobot.agent.agent import continue_turn, get_agent, run_turn
 from moobot.agent.context import AgentContext, SentMessage
 from moobot.agent.model import get_client, get_model
 from moobot.constants import AGENT_REPLY_ALLOWED_MENTIONS, AGENT_SEND_MESSAGE_REMINDER
@@ -205,3 +205,10 @@ def test_run_turn__only_send_message__does_not_restart_typing(
 
     typing_indicator.stop.assert_awaited_once()
     typing_indicator.start.assert_not_awaited()
+
+
+def test_get_agent__requires_a_tool_call_before_resetting_tool_choice(set_model: None) -> None:
+    agent = get_agent()
+
+    assert agent.model_settings.tool_choice == "required"
+    assert agent.reset_tool_choice
