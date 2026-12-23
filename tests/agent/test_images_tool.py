@@ -45,8 +45,8 @@ def test_tools__includes_draw_image() -> None:
     assert draw_image in TOOLS
 
 
-def test_draw_image__description_says_to_paint_background_first() -> None:
-    assert "Paint the background before anything else" in draw_image.description
+def test_draw_image__description_asks_for_a_background() -> None:
+    assert "Give every picture a background" in draw_image.description
 
 
 def test_draw_image__replies_with_image_and_text() -> None:

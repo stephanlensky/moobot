@@ -67,10 +67,8 @@ async def send_drawing(
         "- spray <x> <y>: a puff of spray paint\n"
         "- fill <x> <y>: paint bucket, fills the area of the same color around x y\n"
         "There is no text command: any words have to be drawn letter by letter with strokes.\n\n"
-        "Paint the background before anything else. Start by filling the canvas, and split it"
-        " into areas like sky and ground with a line and a fill on each side, then draw the"
-        " foreground on top. A background filled at the end leaks into every shape that isn't"
-        " fully closed and floods any white left inside them."
+        "Give every picture a background instead of leaving the subject floating on white: sky"
+        " and grass, a room, a starry night, a party, whatever fits the scene."
     )
 )
 async def draw_image(
