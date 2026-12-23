@@ -4,10 +4,9 @@ import re
 import discord
 from discord import Message
 from discord.abc import Messageable, Snowflake
-from discord.utils import utcnow
 
 from moobot.agent.prompts import ChannelMessage
-from moobot.constants import AGENT_CONTEXT_MAX_AGE, AGENT_CONTEXT_MESSAGE_LIMIT
+from moobot.constants import AGENT_CONTEXT_MESSAGE_LIMIT
 from moobot.util.discord import mention
 
 _logger = logging.getLogger(__name__)
@@ -72,12 +71,9 @@ async def get_channel_context(
         _logger.warning(f"Missing permission to read message history in channel {before.channel}")
         return []
 
-    oldest_created_at = utcnow() - AGENT_CONTEXT_MAX_AGE
     channel_messages = []
     for message in sorted(messages, key=lambda m: m.id):
         if last_seen_message_id is not None and message.id <= last_seen_message_id:
-            continue
-        if message.created_at < oldest_created_at:
             continue
         if message.author.id == bot_user.id:
             continue

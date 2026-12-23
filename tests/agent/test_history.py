@@ -4,8 +4,6 @@ from datetime import UTC, datetime, timedelta
 from unittest.mock import MagicMock
 
 import discord
-import pytest
-from pytest_mock import MockerFixture
 
 from moobot.agent.history import (
     get_channel_context,
@@ -44,13 +42,6 @@ def _get_message(
         mentions=mentions or [],
         created_at=created_at,
     )
-
-
-@pytest.fixture(autouse=True)
-def now(mocker: MockerFixture) -> datetime:
-    now = CREATED_AT + timedelta(hours=1)
-    mocker.patch("moobot.agent.history.utcnow", return_value=now)
-    return now
 
 
 async def _iterate(messages: list[MagicMock]) -> AsyncIterator[MagicMock]:
@@ -143,18 +134,18 @@ def test_get_channel_context__no_last_seen__returns_all_messages() -> None:
     assert [m.content for m in channel_messages] == ["first", "second"]
 
 
-def test_get_channel_context__old_messages__are_excluded(now: datetime) -> None:
+def test_get_channel_context__old_messages__are_included() -> None:
     before = _get_message(20, ALICE, "<@999> hi", mentions=[BOT_USER])
     channel = _get_channel(
         [
-            _get_message(2, BOB, "recent", created_at=now - timedelta(hours=23)),
-            _get_message(1, ALICE, "old", created_at=now - timedelta(hours=25)),
+            _get_message(2, BOB, "recent", created_at=CREATED_AT - timedelta(hours=1)),
+            _get_message(1, ALICE, "old", created_at=CREATED_AT - timedelta(days=3)),
         ]
     )
 
     channel_messages = asyncio.run(get_channel_context(channel, before, None, BOT_USER))
 
-    assert [m.content for m in channel_messages] == ["recent"]
+    assert [m.content for m in channel_messages] == ["old", "recent"]
 
 
 def test_get_channel_context__forbidden__returns_no_messages() -> None:
