@@ -20,6 +20,6 @@ def test_get_model__api_key_set__uses_agent_model(mocker: MockerFixture) -> None
 
     model = get_model()
 
-    assert model.model == "openrouter/z-ai/glm-5.3-flash"
+    assert model.model == "openrouter/deepseek/deepseek-v4.1-flash-1214"
     get_client.cache_clear()
     get_model.cache_clear()

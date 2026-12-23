@@ -51,7 +51,7 @@ class Settings(BaseSettings):
     # conversational agent
     litellm_base_url: str = "http://litellm.litellm.svc.cluster.local/v1"
     litellm_api_key: str | None = None
-    agent_model: str = "openrouter/z-ai/glm-5.3-flash"
+    agent_model: str = "openrouter/deepseek/deepseek-v4.1-flash-1214"
     agent_max_turns: int = 10
 
     # s3 storage for agent transcripts
