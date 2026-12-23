@@ -2,11 +2,10 @@ from __future__ import annotations
 
 import asyncio
 import logging
-import re
 import traceback
 from collections.abc import Sequence
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING
 
 import discord
 from agents import (
@@ -14,23 +13,27 @@ from agents import (
     MessageOutputItem,
     ReasoningItem,
     RunItem,
+    RunResult,
     ToolCallItem,
     ToolCallOutputItem,
 )
 from discord import Message
 from sqlalchemy.exc import IntegrityError
 
-from moobot.agent.agent import run_turn
+from moobot.agent.agent import continue_turn, run_turn
 from moobot.agent.context import AgentContext
 from moobot.agent.history import get_channel_context, get_message_content
+from moobot.agent.messages import send_views
 from moobot.agent.prompts import get_turn_input
 from moobot.agent.tools.events import get_channel_event_data
+from moobot.agent.tools.messages import send_message_text
 from moobot.agent.transcript import get_transcript_start_index
 from moobot.constants import (
     AGENT_EMPTY_OUTPUT_MESSAGE,
     AGENT_REPLY_ALLOWED_MENTIONS,
+    AGENT_SEND_MESSAGE_REMINDER,
+    AGENT_SEND_MESSAGE_RETRY_LIMIT,
     AGENT_TURN_FAILED_MESSAGE,
-    DISCORD_MESSAGE_LENGTH_LIMIT,
 )
 from moobot.db.crud.agent import (
     cancel_cleared_running_turns,
@@ -53,9 +56,6 @@ if TYPE_CHECKING:
     from moobot.discord.views.agent_action import AgentActionView
 
 _logger = logging.getLogger(__name__)
-
-CODE_FENCE = "```"
-CODE_FENCE_PATTERN = re.compile(r"```([\w+#.-]{0,32})")
 
 
 @dataclass
@@ -113,83 +113,6 @@ def get_run_item_text(item: RunItem) -> str:
 def log_run_items(channel_id: int, turn_id: int, items: list[RunItem]) -> None:
     for item in items:
         log_turn(channel_id, turn_id, get_run_item_text(item))
-
-
-def get_open_code_fence(text: str) -> str | None:
-    open_fence = None
-    for line in text.split("\n"):
-        languages = CODE_FENCE_PATTERN.findall(line)
-        if len(languages) % 2 == 1:
-            open_fence = None if open_fence is not None else f"{CODE_FENCE}{languages[-1]}"
-    return open_fence
-
-
-def get_split_start(text: str) -> int:
-    first_line_end = text.find("\n")
-    if first_line_end > 0 and get_open_code_fence(text[:first_line_end]) is not None:
-        return first_line_end
-    return 0
-
-
-def get_split_index(text: str, limit: int) -> int:
-    start = get_split_start(text)
-    split_index = text.rfind("\n", start + 1, limit + 1)
-    if split_index <= start:
-        return limit
-    chunk = text[:split_index]
-    last_line_start = chunk.rfind("\n")
-    if (
-        last_line_start > start
-        and get_open_code_fence(chunk) is not None
-        and get_open_code_fence(chunk[:last_line_start]) is None
-    ):
-        return last_line_start
-    return split_index
-
-
-def split_message(text: str, limit: int = DISCORD_MESSAGE_LENGTH_LIMIT) -> list[str]:
-    closing_fence = f"\n{CODE_FENCE}"
-    chunks = []
-    while len(text) > limit:
-        split_index = get_split_index(text, limit)
-        if get_open_code_fence(text[:split_index]) is not None:
-            split_index = get_split_index(text, limit - len(closing_fence))
-        chunk, text = text[:split_index], text[split_index:].lstrip("\n")
-        open_fence = get_open_code_fence(chunk)
-        if open_fence is not None:
-            chunk += closing_fence
-            text = f"{open_fence}\n{text}"
-        chunks.append(chunk)
-    chunks.append(text)
-    return [chunk for chunk in chunks if chunk.strip()]
-
-
-async def send_chunk(
-    message: Message, chunk: str, is_first: bool, view: AgentActionView | None
-) -> Message:
-    kwargs: dict[str, Any] = {"allowed_mentions": AGENT_REPLY_ALLOWED_MENTIONS}
-    if view is not None:
-        kwargs["view"] = view
-    if is_first:
-        response = await message.reply(chunk, **kwargs)
-    else:
-        response = await message.channel.send(chunk, **kwargs)
-    if view is not None:
-        view.message = response
-    return response
-
-
-async def send_reply(
-    message: Message, text: str, views: Sequence[AgentActionView] = ()
-) -> list[Message]:
-    chunks = split_message(text)
-    response_messages = []
-    for index, chunk in enumerate(chunks):
-        view = views[0] if views and index == len(chunks) - 1 else None
-        response_messages.append(await send_chunk(message, chunk, index == 0, view))
-    for view in views[1:]:
-        response_messages.append(await send_chunk(message, view.label, False, view))
-    return response_messages
 
 
 def get_views_text(views: Sequence[AgentActionView]) -> str:
@@ -320,7 +243,7 @@ class AgentWorker:
         channel = self.bot.client.get_partial_messageable(channel_id)
         message: Message | None = None
         prompt: str | None = None
-        replied = False
+        context: AgentContext | None = None
         try:
             try:
                 message = await channel.fetch_message(turn.message_id)
@@ -372,17 +295,10 @@ class AgentWorker:
                     )
                     result = await run_turn(transcript[transcript_start_index:], prompt, context)
                     log_run_items(channel_id, turn.id, result.new_items)
-                    output = str(result.final_output or "")
-                    if not output.strip():
-                        log_turn(
-                            channel_id, turn.id, "Agent returned an empty reply, using the fallback"
-                        )
-                        output = AGENT_EMPTY_OUTPUT_MESSAGE
+                    result = await self.ensure_message_sent(channel_id, turn.id, result, context)
 
-                response_messages = await send_reply(message, output, context.views)
-                replied = True
-                response_message_ids = [response.id for response in response_messages]
-                log_turn(channel_id, turn.id, f"Replied {response_message_ids}:\n{output}")
+                if unsent_views := context.get_unsent_views():
+                    await send_views(message, unsent_views)
                 if context.views:
                     log_turn(
                         channel_id, turn.id, f"Attached views: {get_views_text(context.views)}"
@@ -397,8 +313,8 @@ class AgentWorker:
                     session,
                     turn.id,
                     prompt=prompt,
-                    output=output,
-                    response_message_id=response_message_ids[-1],
+                    output="\n\n".join(sent.text for sent in context.sent_messages),
+                    response_message_id=context.sent_messages[-1].id,
                 )
             log_turn(channel_id, turn.id, "Completed turn")
         except asyncio.CancelledError:
@@ -407,8 +323,27 @@ class AgentWorker:
             _logger.exception(f"{get_turn_log_prefix(channel_id, turn.id)} Turn failed")
             with Session() as session:
                 set_turn_failed(session, turn.id, traceback.format_exc(), prompt)
-            if message is not None and not replied:
+            if message is not None and not (context is not None and context.sent_messages):
                 await self.send_failure_reply(channel_id, turn.id, message)
+
+    async def ensure_message_sent(
+        self, channel_id: int, turn_id: int, result: RunResult, context: AgentContext
+    ) -> RunResult:
+        for _ in range(AGENT_SEND_MESSAGE_RETRY_LIMIT):
+            if context.sent_messages:
+                return result
+            log_turn(
+                channel_id, turn_id, "Agent finished without calling send_message, reminding it"
+            )
+            result = await continue_turn(result, AGENT_SEND_MESSAGE_REMINDER, context)
+            log_run_items(channel_id, turn_id, result.new_items)
+        if not context.sent_messages:
+            _logger.warning(
+                f"{get_turn_log_prefix(channel_id, turn_id)} Agent never called send_message,"
+                " sending the fallback"
+            )
+            await send_message_text(context, AGENT_EMPTY_OUTPUT_MESSAGE)
+        return result
 
     async def send_failure_reply(self, channel_id: int, turn_id: int, message: Message) -> None:
         try:

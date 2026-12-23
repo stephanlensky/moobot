@@ -70,6 +70,7 @@ def _create_event(session: sessionmaker[Session], **kwargs: Any) -> int:
 
 def test_tools__includes_event_action_tools() -> None:
     assert [tool.name for tool in TOOLS] == [
+        "send_message",
         "get_events",
         "create_event",
         "update_event",
@@ -99,8 +100,8 @@ def test_create_event__all_fields__queues_view_with_fields(session: sessionmaker
     )
 
     assert result == (
-        "A button that opens a pre-filled event form will be attached to your reply. Nothing is"
-        " created until the user submits the form."
+        "A button that opens a pre-filled event form will be attached to the next message you"
+        " send. Nothing is created until the user submits the form."
     )
     [view] = context.views
     assert isinstance(view, CreateEventView)
@@ -152,8 +153,8 @@ def test_update_event__existing_event__queues_view_with_changes(
 
     assert result == (
         "A button that opens the update form for Hayride, pre-filled with its current details and"
-        " your changes, will be attached to your reply. Nothing changes until the user submits"
-        " the form."
+        " your changes, will be attached to the next message you send. Nothing changes until the"
+        " user submits the form."
     )
     [view] = context.views
     assert isinstance(view, UpdateEventView)
@@ -217,8 +218,8 @@ def test_delete_event__existing_event__queues_view(session: sessionmaker[Session
     result = _invoke(delete_event, context, event_id=event_id)
 
     assert result == (
-        "Delete and Cancel buttons for Hayride will be attached to your reply. Nothing is deleted"
-        " until the user clicks Delete."
+        "Delete and Cancel buttons for Hayride will be attached to the next message you send."
+        " Nothing is deleted until the user clicks Delete."
     )
     [view] = context.views
     assert isinstance(view, DeleteEventView)

@@ -80,8 +80,8 @@ def get_blank_field_names(fields: EventFields) -> list[str]:
 def queue_create_event_view(context: AgentContext, fields: EventFields) -> str:
     context.views.append(CreateEventView(context.bot, context.author_id, context.message, fields))
     result = (
-        "A button that opens a pre-filled event form will be attached to your reply. Nothing is"
-        " created until the user submits the form."
+        "A button that opens a pre-filled event form will be attached to the next message you"
+        " send. Nothing is created until the user submits the form."
     )
     if blank_field_names := get_blank_field_names(fields):
         result += f" Left blank for the user to fill in: {', '.join(blank_field_names)}."
@@ -113,8 +113,8 @@ def queue_update_event_view(context: AgentContext, event_id: int, fields: EventF
     )
     return (
         f"A button that opens the update form for {event_name}, pre-filled with its current"
-        " details and your changes, will be attached to your reply. Nothing changes until the user"
-        " submits the form."
+        " details and your changes, will be attached to the next message you send. Nothing"
+        " changes until the user submits the form."
     )
 
 
@@ -129,16 +129,16 @@ def queue_delete_event_view(context: AgentContext, event_id: int) -> str:
         DeleteEventView(context.bot, context.author_id, context.message, event_id, event_name)
     )
     return (
-        f"Delete and Cancel buttons for {event_name} will be attached to your reply. Nothing is"
-        " deleted until the user clicks Delete."
+        f"Delete and Cancel buttons for {event_name} will be attached to the next message you"
+        " send. Nothing is deleted until the user clicks Delete."
     )
 
 
 @function_tool(
     description_override=(
-        "Attach a button to your reply that opens the event creation form, pre-filled with the"
-        " details you pass. Doesn't create anything: the user finishes in the form. Only pass"
-        " details the user gave you and leave the rest out."
+        "Attach a button that opens the event creation form, pre-filled with the details you"
+        " pass, to the next message you send. Doesn't create anything: the user finishes in the"
+        " form. Only pass details the user gave you and leave the rest out."
     )
 )
 async def create_event(
@@ -160,9 +160,9 @@ async def create_event(
 
 @function_tool(
     description_override=(
-        "Attach a button to your reply that opens the update form for an existing event,"
-        " pre-filled with its current details and the changes you pass. Doesn't change anything:"
-        " the user finishes in the form. Leave out fields that aren't changing."
+        "Attach a button that opens the update form for an existing event, pre-filled with its"
+        " current details and the changes you pass, to the next message you send. Doesn't change"
+        " anything: the user finishes in the form. Leave out fields that aren't changing."
     )
 )
 async def update_event(
@@ -185,8 +185,8 @@ async def update_event(
 
 @function_tool(
     description_override=(
-        "Attach Delete and Cancel buttons for an existing event to your reply. Doesn't delete"
-        " anything: the user has to click Delete."
+        "Attach Delete and Cancel buttons for an existing event to the next message you send."
+        " Doesn't delete anything: the user has to click Delete."
     )
 )
 async def delete_event(context: RunContextWrapper[AgentContext], event_id: EventIdArg) -> str:

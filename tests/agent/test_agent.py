@@ -3,7 +3,7 @@ import json
 from collections.abc import AsyncIterator, Generator
 from datetime import date
 from typing import Any, cast
-from unittest.mock import MagicMock
+from unittest.mock import AsyncMock, MagicMock
 
 import pytest
 from agents import Model, ModelResponse, TResponseInputItem, Usage
@@ -16,9 +16,10 @@ from openai.types.responses import (
 from pytest_mock import MockerFixture
 from sqlalchemy.orm import Session, sessionmaker
 
-from moobot.agent.agent import run_turn
-from moobot.agent.context import AgentContext
+from moobot.agent.agent import continue_turn, run_turn
+from moobot.agent.context import AgentContext, SentMessage
 from moobot.agent.model import get_client, get_model
+from moobot.constants import AGENT_REPLY_ALLOWED_MENTIONS, AGENT_SEND_MESSAGE_REMINDER
 from moobot.db.models import MoobloomEvent
 
 
@@ -105,3 +106,60 @@ def test_run_turn__calls_get_events_and_returns_final_output(
     )
     assert json.loads(tool_output["output"])[0]["name"] == "Hayride"
     assert len(model.inputs) == 2
+
+
+def _get_context() -> tuple[AgentContext, MagicMock]:
+    message = MagicMock()
+    message.reply = AsyncMock(return_value=MagicMock(id=1001))
+    context = AgentContext(
+        bot=MagicMock(), channel_id=1, author_id=2, author_name="Alice", message=message
+    )
+    return context, message
+
+
+def test_run_turn__send_message__sends_text_and_keeps_tool_call_in_transcript(
+    mocker: MockerFixture, set_model: None
+) -> None:
+    model = FakeModel(
+        [[_get_tool_call("send_message", {"text": "mooo hi"})], [_get_message("Done.")]]
+    )
+    mocker.patch("moobot.agent.model.OpenAIChatCompletionsModel", return_value=model)
+    context, message = _get_context()
+
+    result = asyncio.run(run_turn([], "hi", context))
+
+    assert result.final_output == "Done."
+    message.reply.assert_awaited_once_with("mooo hi", allowed_mentions=AGENT_REPLY_ALLOWED_MENTIONS)
+    assert context.sent_messages == [SentMessage(id=1001, text="mooo hi")]
+    new_transcript = [cast(dict[str, Any], item) for item in result.to_input_list()]
+    tool_call = next(item for item in new_transcript if item.get("type") == "function_call")
+    tool_output = next(
+        item for item in new_transcript if item.get("type") == "function_call_output"
+    )
+    assert tool_call["name"] == "send_message"
+    assert json.loads(tool_call["arguments"]) == {"text": "mooo hi"}
+    assert tool_output["output"] == "Sent as message 1001"
+
+
+def test_continue_turn__appends_input_to_previous_run(
+    mocker: MockerFixture, set_model: None
+) -> None:
+    model = FakeModel(
+        [
+            [_get_message("moo")],
+            [_get_tool_call("send_message", {"text": "moo"})],
+            [_get_message("Done.")],
+        ]
+    )
+    mocker.patch("moobot.agent.model.OpenAIChatCompletionsModel", return_value=model)
+    context, _ = _get_context()
+
+    result = asyncio.run(run_turn([], "hi", context))
+    assert context.sent_messages == []
+    continued_result = asyncio.run(continue_turn(result, AGENT_SEND_MESSAGE_REMINDER, context))
+
+    assert context.sent_messages == [SentMessage(id=1001, text="moo")]
+    new_transcript = continued_result.to_input_list()
+    assert new_transcript[0] == {"role": "user", "content": "hi"}
+    assert new_transcript[2] == {"role": "user", "content": AGENT_SEND_MESSAGE_REMINDER}
+    assert len(model.inputs) == 3

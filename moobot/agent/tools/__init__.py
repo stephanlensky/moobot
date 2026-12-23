@@ -5,8 +5,10 @@ from moobot.agent.tools.calendar_sync import start_calendar_sync, stop_calendar_
 from moobot.agent.tools.event_actions import create_event, delete_event, update_event
 from moobot.agent.tools.events import get_events
 from moobot.agent.tools.members import get_members
+from moobot.agent.tools.messages import send_message
 
 TOOLS: list[Tool] = [
+    send_message,
     get_events,
     create_event,
     update_event,

@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import asyncio
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING
 
@@ -11,6 +12,12 @@ if TYPE_CHECKING:
 
 
 @dataclass
+class SentMessage:
+    id: int
+    text: str
+
+
+@dataclass
 class AgentContext:
     bot: DiscordBot
     channel_id: int
@@ -18,3 +25,8 @@ class AgentContext:
     author_name: str
     message: Message
     views: list[AgentActionView] = field(default_factory=list)
+    sent_messages: list[SentMessage] = field(default_factory=list)
+    send_lock: asyncio.Lock = field(default_factory=asyncio.Lock)
+
+    def get_unsent_views(self) -> list[AgentActionView]:
+        return [view for view in self.views if view.message is None]

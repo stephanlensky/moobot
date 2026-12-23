@@ -5,6 +5,7 @@ from moobot.agent.transcript import (
     is_transcript_note,
     is_user_message,
 )
+from moobot.constants import AGENT_SEND_MESSAGE_REMINDER
 
 
 def _get_turn_items(index: int) -> list[TResponseInputItem]:
@@ -87,3 +88,12 @@ def test_get_transcript_start_index__notes__do_not_count_as_turns() -> None:
 
     assert get_transcript_start_index(transcript, turn_limit=3) == 0
     assert get_transcript_start_index(transcript, turn_limit=2) == 6
+
+
+def test_get_transcript_start_index__reminders__do_not_count_as_turns() -> None:
+    reminder: TResponseInputItem = {"role": "user", "content": AGENT_SEND_MESSAGE_REMINDER}
+    transcript = [*_get_turn_items(0), reminder, *_get_turn_items(1), reminder]
+
+    assert is_transcript_note(reminder)
+    assert get_transcript_start_index(transcript, turn_limit=2) == 0
+    assert get_transcript_start_index(transcript, turn_limit=1) == 6

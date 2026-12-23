@@ -1,9 +1,10 @@
 import asyncio
 import logging
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Awaitable, Callable
 from dataclasses import dataclass
 from datetime import date
-from unittest.mock import AsyncMock, MagicMock, call
+from typing import Any
+from unittest.mock import AsyncMock, MagicMock
 
 import discord
 import pytest
@@ -19,15 +20,13 @@ from pytest_mock import MockerFixture
 from sqlalchemy.orm import Session, sessionmaker
 
 from moobot.agent.context import AgentContext
-from moobot.agent.worker import (
-    AgentWorker,
-    log_run_items,
-    send_reply,
-    split_message,
-)
+from moobot.agent.tools.messages import send_message_text
+from moobot.agent.worker import AgentWorker, log_run_items
 from moobot.constants import (
     AGENT_EMPTY_OUTPUT_MESSAGE,
     AGENT_REPLY_ALLOWED_MENTIONS,
+    AGENT_SEND_MESSAGE_REMINDER,
+    AGENT_SEND_MESSAGE_RETRY_LIMIT,
     AGENT_TRANSCRIPT_TURN_LIMIT,
 )
 from moobot.db.crud.agent import (
@@ -56,6 +55,7 @@ class Mocks:
     channel: MagicMock
     messages: dict[int, MagicMock]
     run_turn: AsyncMock
+    continue_turn: AsyncMock
     get_transcript: AsyncMock
     set_transcript: AsyncMock
 
@@ -74,10 +74,21 @@ def _get_message(message_id: int, content: str) -> MagicMock:
     return message
 
 
-def _get_result(final_output: str | None) -> MagicMock:
+def _get_result(final_output: str | None = "Done.") -> MagicMock:
     result = MagicMock(final_output=final_output)
     result.to_input_list.return_value = NEW_TRANSCRIPT
     return result
+
+
+def _get_run_turn(
+    text: str | None, result: MagicMock | None = None
+) -> Callable[..., Awaitable[MagicMock]]:
+    async def run_turn(*args: Any) -> MagicMock:
+        if text is not None:
+            await send_message_text(args[-1], text)
+        return result or _get_result()
+
+    return run_turn
 
 
 @pytest.fixture
@@ -102,7 +113,10 @@ def mocks(test_db_session: sessionmaker[Session], mocker: MockerFixture) -> Mock
         channel=channel,
         messages=messages,
         run_turn=mocker.patch(
-            "moobot.agent.worker.run_turn", AsyncMock(return_value=_get_result("Moo!"))
+            "moobot.agent.worker.run_turn", AsyncMock(side_effect=_get_run_turn("Moo!"))
+        ),
+        continue_turn=mocker.patch(
+            "moobot.agent.worker.continue_turn", AsyncMock(side_effect=_get_run_turn("Moo!"))
         ),
         get_transcript=mocker.patch(
             "moobot.agent.worker.get_transcript", AsyncMock(return_value=TRANSCRIPT)
@@ -169,96 +183,6 @@ def test_log_run_items__logs_every_item_with_turn_prefix(caplog: pytest.LogCaptu
     ]
 
 
-def test_split_message__short_text__returns_one_chunk() -> None:
-    assert split_message("moo") == ["moo"]
-
-
-def test_split_message__long_text__splits_on_newlines_then_hard_limit() -> None:
-    text = "a" * 6 + "\n" + "b" * 12
-
-    assert split_message(text, limit=8) == ["aaaaaa", "bbbbbbbb", "bbbb"]
-
-
-def test_split_message__no_trailing_empty_chunk() -> None:
-    assert split_message("a" * 8 + "\n\n", limit=8) == ["a" * 8]
-
-
-def test_split_message__inside_code_block__closes_and_reopens_fence() -> None:
-    text = "here:\n```py\n" + "\n".join(f"line{index}" for index in range(10)) + "\n```\ndone"
-
-    chunks = split_message(text, limit=30)
-
-    assert all(len(chunk) <= 30 for chunk in chunks)
-    assert chunks[0].startswith("here:\n```py\n")
-    for chunk in chunks[:-1]:
-        assert chunk.endswith("\n```")
-    for chunk in chunks[1:]:
-        assert chunk.startswith("```py\n")
-    assert all(chunk.count("```") % 2 == 0 for chunk in chunks)
-    joined_lines = [
-        line for chunk in chunks for line in chunk.split("\n") if not line.startswith("```")
-    ]
-    assert joined_lines == ["here:", *(f"line{index}" for index in range(10)), "done"]
-
-
-def test_split_message__code_block_without_language__reopens_plain_fence() -> None:
-    text = "```\n" + "a" * 20 + "\n" + "b" * 20 + "\n```"
-
-    assert split_message(text, limit=30) == [
-        "```\n" + "a" * 20 + "\n```",
-        "```\n" + "b" * 20 + "\n```",
-    ]
-
-
-def test_split_message__long_line_in_code_block__hard_splits_within_limit() -> None:
-    text = "```\n" + "a" * 50 + "\n```"
-
-    chunks = split_message(text, limit=20)
-
-    assert all(len(chunk) <= 20 for chunk in chunks)
-    assert all(chunk.startswith("```\n") and chunk.endswith("\n```") for chunk in chunks)
-    assert "".join(chunk.removeprefix("```\n").removesuffix("\n```") for chunk in chunks) == (
-        "a" * 50
-    )
-
-
-def test_split_message__split_after_opening_fence__moves_fence_to_next_chunk() -> None:
-    text = "intro\n```py\n" + "a" * 20
-
-    assert split_message(text, limit=20) == [
-        "intro",
-        "```py\n" + "a" * 10 + "\n```",
-        "```py\n" + "a" * 10,
-    ]
-
-
-def test_split_message__closed_code_block__splits_normally() -> None:
-    text = "```\ncode\n```\n" + "b" * 10
-
-    assert split_message(text, limit=14) == ["```\ncode\n```", "b" * 10]
-
-
-def test_split_message__inline_code_fence__does_not_open_block() -> None:
-    text = "use ```x``` ok\n" + "b" * 10
-
-    assert split_message(text, limit=14) == ["use ```x``` ok", "b" * 10]
-
-
-def test_send_reply__long_text__replies_then_sends_follow_ups() -> None:
-    message = _get_message(1, "hi")
-    text = "a" * 2000 + "b" * 10
-
-    response_messages = asyncio.run(send_reply(message, text))
-
-    message.reply.assert_awaited_once_with(
-        "a" * 2000, allowed_mentions=AGENT_REPLY_ALLOWED_MENTIONS
-    )
-    message.channel.send.assert_awaited_once_with(
-        "b" * 10, allowed_mentions=AGENT_REPLY_ALLOWED_MENTIONS
-    )
-    assert [response.id for response in response_messages] == [1001, 2001]
-
-
 def test_worker__success__replies_and_completes_turn(
     test_db_session: sessionmaker[Session], mocks: Mocks
 ) -> None:
@@ -318,22 +242,91 @@ def test_worker__non_event_channel__omits_event_from_prompt(mocks: Mocks) -> Non
     assert "<event_context>" not in prompt
 
 
-@pytest.mark.parametrize("final_output", ["", "  \n", None])
-def test_worker__empty_output__sends_fallback_and_completes_turn(
-    test_db_session: sessionmaker[Session], mocks: Mocks, final_output: str | None
+def test_worker__final_output__is_not_sent(
+    test_db_session: sessionmaker[Session], mocks: Mocks
 ) -> None:
-    mocks.run_turn.return_value = _get_result(final_output)
+    mocks.run_turn.side_effect = _get_run_turn("Moo!", _get_result("Done."))
     message = _get_message(1, "hi")
 
     asyncio.run(_queue_turns(mocks, message))
 
+    message.reply.assert_awaited_once_with("Moo!", allowed_mentions=AGENT_REPLY_ALLOWED_MENTIONS)
+    message.channel.send.assert_not_awaited()
+    mocks.continue_turn.assert_not_awaited()
+    [turn] = _get_turns(test_db_session)
+    assert turn.output == "Moo!"
+
+
+def test_worker__multiple_sends__stores_all_messages(
+    test_db_session: sessionmaker[Session], mocks: Mocks
+) -> None:
+    async def run_turn(transcript: list, prompt: str, context: AgentContext) -> MagicMock:
+        await send_message_text(context, "moo")
+        await send_message_text(context, "wait theres a fly")
+        return _get_result()
+
+    mocks.run_turn.side_effect = run_turn
+    message = _get_message(1, "hi")
+
+    asyncio.run(_queue_turns(mocks, message))
+
+    message.reply.assert_awaited_once_with("moo", allowed_mentions=AGENT_REPLY_ALLOWED_MENTIONS)
+    message.channel.send.assert_awaited_once_with(
+        "wait theres a fly", allowed_mentions=AGENT_REPLY_ALLOWED_MENTIONS
+    )
+    [turn] = _get_turns(test_db_session)
+    assert turn.output == "moo\n\nwait theres a fly"
+    assert turn.response_message_id == "2001"
+
+
+def test_worker__no_send__reminds_agent_and_saves_continued_transcript(
+    test_db_session: sessionmaker[Session], mocks: Mocks
+) -> None:
+    first_result = _get_result("moo")
+    continued_result = _get_result()
+    continued_result.to_input_list.return_value = [
+        *NEW_TRANSCRIPT,
+        {"role": "user", "content": "r"},
+    ]
+    mocks.run_turn.side_effect = _get_run_turn(None, first_result)
+    mocks.continue_turn.side_effect = _get_run_turn("Moo!", continued_result)
+    message = _get_message(1, "hi")
+
+    asyncio.run(_queue_turns(mocks, message))
+
+    result, user_input, context = mocks.continue_turn.await_args_list[0].args
+    mocks.continue_turn.assert_awaited_once()
+    assert result is first_result
+    assert user_input == AGENT_SEND_MESSAGE_REMINDER
+    assert context.message is message
+    message.reply.assert_awaited_once_with("Moo!", allowed_mentions=AGENT_REPLY_ALLOWED_MENTIONS)
+    mocks.set_transcript.assert_awaited_once_with(
+        "conversations/1.json", [*NEW_TRANSCRIPT, {"role": "user", "content": "r"}]
+    )
+    [turn] = _get_turns(test_db_session)
+    assert turn.status == AgentTurnStatus.COMPLETED
+    assert turn.output == "Moo!"
+
+
+def test_worker__never_sends__stops_reminding_and_sends_fallback(
+    test_db_session: sessionmaker[Session], mocks: Mocks, caplog: pytest.LogCaptureFixture
+) -> None:
+    mocks.run_turn.side_effect = _get_run_turn(None)
+    mocks.continue_turn.side_effect = _get_run_turn(None)
+    message = _get_message(1, "hi")
+
+    asyncio.run(_queue_turns(mocks, message))
+
+    assert mocks.continue_turn.await_count == AGENT_SEND_MESSAGE_RETRY_LIMIT
     message.reply.assert_awaited_once_with(
         AGENT_EMPTY_OUTPUT_MESSAGE, allowed_mentions=AGENT_REPLY_ALLOWED_MENTIONS
     )
+    assert any("Agent never called send_message" in message for message in caplog.messages)
     mocks.set_transcript.assert_awaited_once_with("conversations/1.json", NEW_TRANSCRIPT)
     [turn] = _get_turns(test_db_session)
     assert turn.status == AgentTurnStatus.COMPLETED
     assert turn.output == AGENT_EMPTY_OUTPUT_MESSAGE
+    assert turn.response_message_id == "1001"
 
 
 def test_worker__long_transcript__trims_model_input_and_saves_full_transcript(
@@ -343,7 +336,9 @@ def test_worker__long_transcript__trims_model_input_and_saves_full_transcript(
     dropped_items, kept_items = transcript[:10], transcript[10:]
     new_items = [{"role": "user", "content": "new"}, *_get_turn_items(99)[1:]]
     mocks.get_transcript.return_value = transcript
-    mocks.run_turn.return_value.to_input_list.return_value = [*kept_items, *new_items]
+    result = _get_result()
+    result.to_input_list.return_value = [*kept_items, *new_items]
+    mocks.run_turn.side_effect = _get_run_turn("Moo!", result)
 
     asyncio.run(_queue_turns(mocks, _get_message(1, "hi")))
 
@@ -389,7 +384,14 @@ def test_worker__multiple_turns__runs_them_in_order(
 def test_worker__failure__marks_turn_failed_and_continues(
     test_db_session: sessionmaker[Session], mocks: Mocks
 ) -> None:
-    mocks.run_turn.side_effect = [RuntimeError("model is down"), _get_result("Moo!")]
+    run_turn = _get_run_turn("Moo!")
+
+    async def fail_first_turn(transcript: list, prompt: str, context: AgentContext) -> MagicMock:
+        if "first" in prompt:
+            raise RuntimeError("model is down")
+        return await run_turn(transcript, prompt, context)
+
+    mocks.run_turn.side_effect = fail_first_turn
     failed_message = _get_message(1, "first")
     message = _get_message(2, "second")
 
@@ -519,37 +521,6 @@ def _get_view(label: str) -> MagicMock:
     return view
 
 
-def test_send_reply__views__attaches_first_to_last_chunk_and_sends_extras() -> None:
-    message = _get_message(1, "hi")
-    first_view, second_view = _get_view("Create event: Hayride"), _get_view("Delete event: Corn")
-
-    response_messages = asyncio.run(
-        send_reply(message, "a" * 2000 + "b" * 10, [first_view, second_view])
-    )
-
-    message.reply.assert_awaited_once_with(
-        "a" * 2000, allowed_mentions=AGENT_REPLY_ALLOWED_MENTIONS
-    )
-    assert message.channel.send.await_args_list == [
-        call("b" * 10, allowed_mentions=AGENT_REPLY_ALLOWED_MENTIONS, view=first_view),
-        call("Delete event: Corn", allowed_mentions=AGENT_REPLY_ALLOWED_MENTIONS, view=second_view),
-    ]
-    assert first_view.message is response_messages[1]
-    assert second_view.message is response_messages[2]
-
-
-def test_send_reply__one_chunk_with_view__attaches_view_to_reply() -> None:
-    message = _get_message(1, "hi")
-    view = _get_view("Create event")
-
-    [response_message] = asyncio.run(send_reply(message, "moo", [view]))
-
-    message.reply.assert_awaited_once_with(
-        "moo", allowed_mentions=AGENT_REPLY_ALLOWED_MENTIONS, view=view
-    )
-    assert view.message is response_message
-
-
 def test_worker__tool_queues_view__attaches_it_and_logs_it(
     test_db_session: sessionmaker[Session], mocks: Mocks, caplog: pytest.LogCaptureFixture
 ) -> None:
@@ -557,7 +528,8 @@ def test_worker__tool_queues_view__attaches_it_and_logs_it(
 
     async def run_turn(transcript: list, prompt: str, context: AgentContext) -> MagicMock:
         context.views.append(view)
-        return _get_result("click it moo")
+        await send_message_text(context, "click it moo")
+        return _get_result()
 
     mocks.run_turn.side_effect = run_turn
     message = _get_message(1, "delete the hayride")
@@ -572,6 +544,46 @@ def test_worker__tool_queues_view__attaches_it_and_logs_it(
         f"[channel {CHANNEL_ID}] [turn 1] Attached views: Delete event: Hayride (message 1001)"
         in caplog.messages
     )
+
+
+def test_worker__view_queued_after_send__sends_it_separately(
+    test_db_session: sessionmaker[Session], mocks: Mocks
+) -> None:
+    view = _get_view("Create event: Hayride")
+
+    async def run_turn(transcript: list, prompt: str, context: AgentContext) -> MagicMock:
+        await send_message_text(context, "moo")
+        context.views.append(view)
+        return _get_result()
+
+    mocks.run_turn.side_effect = run_turn
+    message = _get_message(1, "make the hayride")
+
+    asyncio.run(_queue_turns(mocks, message))
+
+    message.reply.assert_awaited_once_with("moo", allowed_mentions=AGENT_REPLY_ALLOWED_MENTIONS)
+    message.channel.send.assert_awaited_once_with(
+        "Create event: Hayride", allowed_mentions=AGENT_REPLY_ALLOWED_MENTIONS, view=view
+    )
+    assert view.message.id == 2001
+
+
+def test_worker__failure_after_send__sends_no_failure_reply(
+    test_db_session: sessionmaker[Session], mocks: Mocks
+) -> None:
+    async def run_turn(transcript: list, prompt: str, context: AgentContext) -> MagicMock:
+        await send_message_text(context, "moo")
+        raise RuntimeError("model is down")
+
+    mocks.run_turn.side_effect = run_turn
+    message = _get_message(1, "hi")
+
+    asyncio.run(_queue_turns(mocks, message))
+
+    message.reply.assert_awaited_once_with("moo", allowed_mentions=AGENT_REPLY_ALLOWED_MENTIONS)
+    mocks.set_transcript.assert_not_awaited()
+    [turn] = _get_turns(test_db_session)
+    assert turn.status == AgentTurnStatus.FAILED
 
 
 def test_worker__failure_after_tool_queues_view__sends_no_view(
@@ -675,7 +687,8 @@ def test_add_transcript_note__during_turn__waits_for_turn_and_keeps_both(
     async def run_turn(transcript: list, prompt: str, context: AgentContext) -> MagicMock:
         turn_started.set()
         await finish_turn.wait()
-        return _get_result("Moo!")
+        await send_message_text(context, "Moo!")
+        return _get_result()
 
     mocks.run_turn.side_effect = run_turn
     message = _get_message(1, "hi")

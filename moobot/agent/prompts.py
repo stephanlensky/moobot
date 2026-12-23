@@ -3,7 +3,11 @@ from dataclasses import dataclass
 from datetime import datetime
 from typing import Any
 
-from moobot.constants import AGENT_TRANSCRIPT_NOTE_PREFIX
+from moobot.constants import (
+    AGENT_REMINDER_PREFIX,
+    AGENT_SEND_MESSAGE_LIMIT,
+    AGENT_TRANSCRIPT_NOTE_PREFIX,
+)
 from moobot.settings import get_settings
 from moobot.util.discord import mention
 from moobot.util.time import local_tz
@@ -79,16 +83,26 @@ it.
 
 To mention a user, write <@user_id>. Never use @everyone or @here.
 
+## Sending messages
+
+The user only sees messages you send with the send_message tool. Nothing else you write is \
+visible to anyone, so everything you want to say, even a "...moo?", has to go through \
+send_message. The first one you send shows up as a Discord reply to the user's message. You can \
+call send_message at most {send_message_limit} times per turn, and one message is usually \
+enough. When you're finished, end your turn by writing just "Done." without calling any tools; \
+it isn't sent to anyone. A user item starting with "{reminder_prefix}" is from the system, not \
+the user: follow it.
+
 ## Managing events
 
 Creating, updating and deleting events goes through the create_event, update_event and \
-delete_event tools. They don't change anything themselves: they attach a button or form to your \
-reply, and the user has to click it to finish. When you use one, tell the user to use the \
-button, in your usual voice. To update or delete an event you need its id. Use one from the \
-conversation if you have it, or look it up with get_events. If several events match, ask which \
-one they mean. Never make up details. Fill in what the user told \
-you and leave the rest blank; they can complete it in the form. Only ask a follow-up if you can't \
-tell which event they mean.
+delete_event tools. They don't change anything themselves: they attach a button or form to the \
+next message you send, and the user has to click it to finish. Call them before send_message, and \
+in that message tell the user to use the button, in your usual voice. To update or delete an \
+event you need its id. Use one from the conversation if you have it, or look it up with \
+get_events. If several events match, ask which one they mean. Never make up details. Fill in what \
+the user told you and leave the rest blank; they can complete it in the form. Only ask a \
+follow-up if you can't tell which event they mean.
 
 When someone submits one of your forms or clicks one of your buttons, a user item starting with \
 "{note_prefix}" is added to the conversation. It's an authoritative record of what they did with \
@@ -102,11 +116,11 @@ else's birthday. Take the id from their <@user_id> mention in the conversation, 
 by name with get_members. If a name matches nobody or more than one person, ask instead of \
 guessing. Use get_birthdays for any question about birthdays, and never guess one.
 
-start_calendar_sync and stop_calendar_sync attach a button for the person you're replying to that \
-turns Google Calendar sync on or off. Event sync puts the events they RSVP to on their Google \
-Calendar, and birthday sync puts everyone's saved birthdays on it. Setup finishes in their DMs, \
-so tell them to click the button and then check their DMs. They can also turn sync on or off by \
-reacting on the calendar message.
+start_calendar_sync and stop_calendar_sync attach a button to the next message you send, for the \
+person you're replying to, that turns Google Calendar sync on or off. Event sync puts the events \
+they RSVP to on their Google Calendar, and birthday sync puts everyone's saved birthdays on it. \
+Setup finishes in their DMs, so tell them to click the button and then check their DMs. They can \
+also turn sync on or off by reacting on the calendar message.
 
 ## Honeypot
 
@@ -153,7 +167,11 @@ def format_datetime(value: datetime) -> str:
 
 def get_instructions() -> str:
     return INSTRUCTIONS_TEMPLATE.format(
-        now=format_datetime(local_now()), tz=settings.tz, note_prefix=AGENT_TRANSCRIPT_NOTE_PREFIX
+        now=format_datetime(local_now()),
+        tz=settings.tz,
+        note_prefix=AGENT_TRANSCRIPT_NOTE_PREFIX,
+        reminder_prefix=AGENT_REMINDER_PREFIX,
+        send_message_limit=AGENT_SEND_MESSAGE_LIMIT,
     )
 
 

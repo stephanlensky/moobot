@@ -75,3 +75,12 @@ def test_get_instructions__explains_transcript_notes() -> None:
 
     assert 'a user item starting with "[Button update, not a message]"' in instructions
     assert "authoritative record" in instructions
+
+
+def test_get_instructions__explains_send_message() -> None:
+    instructions = get_instructions()
+
+    assert "The user only sees messages you send with the send_message tool" in instructions
+    assert "at most 3 times per turn" in instructions
+    assert 'end your turn by writing just "Done." without calling any tools' in instructions
+    assert '"[Reminder, not a message]" is from the system' in instructions

@@ -22,12 +22,19 @@ def get_agent() -> Agent[AgentContext]:
     )
 
 
+async def run_agent(input_items: list[TResponseInputItem], context: AgentContext) -> RunResult:
+    return await Runner.run(
+        get_agent(), input_items, context=context, max_turns=settings.agent_max_turns
+    )
+
+
 async def run_turn(
     transcript: list[TResponseInputItem], user_input: str, context: AgentContext
 ) -> RunResult:
-    return await Runner.run(
-        get_agent(),
-        [*transcript, {"role": "user", "content": user_input}],
-        context=context,
-        max_turns=settings.agent_max_turns,
+    return await run_agent([*transcript, {"role": "user", "content": user_input}], context)
+
+
+async def continue_turn(result: RunResult, user_input: str, context: AgentContext) -> RunResult:
+    return await run_agent(
+        [*result.to_input_list(), {"role": "user", "content": user_input}], context
     )

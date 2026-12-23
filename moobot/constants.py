@@ -86,6 +86,13 @@ AGENT_REPLY_ALLOWED_MENTIONS = AllowedMentions(
     everyone=False, roles=False, users=True, replied_user=True
 )
 AGENT_TRANSCRIPT_NOTE_PREFIX = "[Button update, not a message]"
+AGENT_REMINDER_PREFIX = "[Reminder, not a message]"
+AGENT_SEND_MESSAGE_REMINDER = (
+    f"{AGENT_REMINDER_PREFIX} You finished without calling send_message, so the user saw nothing."
+    ' Send your reply with send_message now, then say "Done."'
+)
+AGENT_SEND_MESSAGE_LIMIT = 3
+AGENT_SEND_MESSAGE_RETRY_LIMIT = 2
 AGENT_EVENT_CREATED_MESSAGES = [
     "ok {name} is on the calendar moo. dont be late",
     "mooo {name} is official now. its on teh calendar",

@@ -50,7 +50,7 @@ def test_start_calendar_sync__not_enabled__queues_start_view(
 
     result = _invoke(start_calendar_sync, context, calendar=calendar.value)
 
-    assert "will be attached to your reply" in result
+    assert "will be attached to the next message you send" in result
     [view] = context.views
     assert isinstance(view, StartCalendarSyncView)
     assert view.calendar_type == calendar
@@ -78,7 +78,7 @@ def test_stop_calendar_sync__enabled__queues_stop_view(session: sessionmaker[Ses
 
     result = _invoke(stop_calendar_sync, context, calendar="events")
 
-    assert "will be attached to your reply" in result
+    assert "will be attached to the next message you send" in result
     [view] = context.views
     assert isinstance(view, StopCalendarSyncView)
     assert view.calendar_type == GoogleCalendarType.EVENTS

@@ -1,6 +1,10 @@
 from agents import TResponseInputItem
 
-from moobot.constants import AGENT_TRANSCRIPT_NOTE_PREFIX, AGENT_TRANSCRIPT_TURN_LIMIT
+from moobot.constants import (
+    AGENT_REMINDER_PREFIX,
+    AGENT_TRANSCRIPT_NOTE_PREFIX,
+    AGENT_TRANSCRIPT_TURN_LIMIT,
+)
 
 
 def is_user_message(item: TResponseInputItem) -> bool:
@@ -9,7 +13,9 @@ def is_user_message(item: TResponseInputItem) -> bool:
 
 def is_transcript_note(item: TResponseInputItem) -> bool:
     content = item.get("content")
-    return isinstance(content, str) and content.startswith(AGENT_TRANSCRIPT_NOTE_PREFIX)
+    return isinstance(content, str) and content.startswith(
+        (AGENT_TRANSCRIPT_NOTE_PREFIX, AGENT_REMINDER_PREFIX)
+    )
 
 
 def get_transcript_start_index(
