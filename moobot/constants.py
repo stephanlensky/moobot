@@ -93,6 +93,7 @@ AGENT_SEND_MESSAGE_REMINDER = (
 )
 AGENT_SEND_MESSAGE_LIMIT = 3
 AGENT_SEND_MESSAGE_RETRY_LIMIT = 2
+AGENT_REACTION_LIMIT = 20
 AGENT_EVENT_CREATED_MESSAGES = [
     "ok {name} is on the calendar moo. dont be late",
     "mooo {name} is official now. its on teh calendar",

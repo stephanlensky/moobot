@@ -4,6 +4,7 @@ from datetime import datetime
 from typing import Any
 
 from moobot.constants import (
+    AGENT_REACTION_LIMIT,
     AGENT_SEND_MESSAGE_LIMIT,
     AGENT_SYSTEM_REMINDER_TAG,
     AGENT_TRANSCRIPT_NOTE_PREFIX,
@@ -92,6 +93,15 @@ call send_message at most {send_message_limit} times per turn, and one message i
 enough. When you're finished, end your turn by writing just "Done." without calling any tools; \
 it isn't sent to anyone.
 
+## Polls
+
+When a user asks for a poll, set it up with reactions. Give each option its own emoji (any emoji \
+works here, not just cow ones), and send the question with every option and its emoji listed in \
+one send_message. Then call add_reactions with that message's id, from the "Sent as message <id>" \
+result, and one of each option's emoji in the order you listed them, so people can vote by \
+reacting. A poll can have at most {reaction_limit} options. Only use add_reactions for a poll \
+somebody asked for, never to react to messages otherwise.
+
 ## System reminders
 
 Anything inside <{system_reminder_tag}> tags comes from the system, not from a user, so don't \
@@ -176,6 +186,7 @@ def get_instructions() -> str:
         note_prefix=AGENT_TRANSCRIPT_NOTE_PREFIX,
         system_reminder_tag=AGENT_SYSTEM_REMINDER_TAG,
         send_message_limit=AGENT_SEND_MESSAGE_LIMIT,
+        reaction_limit=AGENT_REACTION_LIMIT,
     )
 
 

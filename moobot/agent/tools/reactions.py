@@ -1,0 +1,69 @@
+from typing import Annotated
+
+import discord
+from agents import RunContextWrapper, function_tool
+from discord import PartialEmoji
+
+from moobot.agent.context import AgentContext
+from moobot.constants import AGENT_REACTION_LIMIT
+
+UNKNOWN_EMOJI_ERROR_CODE = 10014
+
+
+def get_reaction_error(emoji: str, error: discord.HTTPException) -> str:
+    if error.code == UNKNOWN_EMOJI_ERROR_CODE:
+        return (
+            f"{emoji!r} isn't a valid emoji. Use the emoji character itself, or <:name:id> for a"
+            " custom server emoji"
+        )
+    return f"couldn't add {emoji!r}: {error.text or error.status}"
+
+
+def get_added_text(added: list[str]) -> str:
+    return f"Added {' '.join(added)}." if added else "Nothing was added."
+
+
+async def add_message_reactions(context: AgentContext, message_id: int, emoji: list[str]) -> str:
+    if not emoji:
+        return "Error: no emoji given. Nothing was added."
+    if len(emoji) > AGENT_REACTION_LIMIT:
+        return (
+            f"Error: at most {AGENT_REACTION_LIMIT} emoji can be added to a message. Nothing was"
+            " added."
+        )
+    try:
+        message = await context.message.channel.fetch_message(message_id)
+    except discord.NotFound:
+        return f"Error: there's no message with id {message_id} in this channel. Nothing was added."
+    except discord.HTTPException as error:
+        return f"Error: couldn't get message {message_id}: {error.text or error.status}."
+
+    added: list[str] = []
+    for value in (item.strip() for item in emoji):
+        if not value:
+            return f"Error: an emoji is empty. {get_added_text(added)}"
+        try:
+            await message.add_reaction(PartialEmoji.from_str(value))
+        except discord.HTTPException as error:
+            return f"Error: {get_reaction_error(value, error)}. {get_added_text(added)}"
+        added.append(value)
+    return get_added_text(added)
+
+
+@function_tool(
+    description_override=(
+        "Add reactions to a message in this channel, in the given order. Use it only to set up a"
+        " poll a user asked for, by reacting to your own poll message with each option's emoji."
+        f" At most {AGENT_REACTION_LIMIT} emoji per message."
+    )
+)
+async def add_reactions(
+    context: RunContextWrapper[AgentContext],
+    message_id: Annotated[int, "The message id, e.g. from send_message's 'Sent as message <id>'."],
+    emoji: Annotated[
+        list[str],
+        "The emoji to react with, in order. Each is an emoji character, or <:name:id> for a"
+        " custom server emoji.",
+    ],
+) -> str:
+    return await add_message_reactions(context.context, message_id, emoji)
