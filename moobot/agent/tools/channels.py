@@ -8,7 +8,18 @@ from discord.abc import GuildChannel, Messageable
 from moobot.agent.context import AgentContext
 from moobot.db.crud.events import get_channel_events
 from moobot.db.session import Session
+from moobot.settings import get_settings
 from moobot.util.discord import channel_mention
+
+settings = get_settings()
+
+
+def get_blocked_channel_ids() -> set[int]:
+    return {
+        settings.calendar_channel_id,
+        settings.event_announce_channel_id,
+        *settings.agent_blocked_channel_ids,
+    }
 
 
 def can_send(channel: TextChannel, member: Member) -> bool:
@@ -20,10 +31,13 @@ def get_sendable_channels(context: AgentContext) -> list[TextChannel]:
     author = guild.get_member(context.author_id) if guild is not None else None
     if guild is None or author is None:
         return []
+    blocked_channel_ids = get_blocked_channel_ids()
     return [
         channel
         for channel in guild.text_channels
-        if can_send(channel, guild.me) and can_send(channel, author)
+        if channel.id not in blocked_channel_ids
+        and can_send(channel, guild.me)
+        and can_send(channel, author)
     ]
 
 
@@ -32,17 +46,29 @@ def can_read(channel: TextChannel, member: Member) -> bool:
     return permissions.view_channel and permissions.read_message_history
 
 
-def get_readable_channel(context: AgentContext, channel_id: int) -> TextChannel | None:
+def get_readable_channels(context: AgentContext) -> list[TextChannel]:
     guild = context.message.guild
-    if guild is None:
-        return None
-    author = guild.get_member(context.author_id)
-    channel = guild.get_channel(channel_id)
-    if author is None or not isinstance(channel, TextChannel):
-        return None
-    if not can_read(channel, guild.me) or not can_read(channel, author):
-        return None
-    return channel
+    author = guild.get_member(context.author_id) if guild is not None else None
+    if guild is None or author is None:
+        return []
+    return [
+        channel
+        for channel in guild.text_channels
+        if can_read(channel, guild.me) and can_read(channel, author)
+    ]
+
+
+def get_readable_channel(context: AgentContext, channel_id: int) -> TextChannel | None:
+    return next(
+        (channel for channel in get_readable_channels(context) if channel.id == channel_id), None
+    )
+
+
+def get_readable_channel_error(channel_id: int) -> str:
+    return (
+        f"Error: {channel_mention(str(channel_id))} isn't a text channel in this server that"
+        " you and the user can both read."
+    )
 
 
 def get_sendable_channel(context: AgentContext, channel_id: int) -> TextChannel | None:

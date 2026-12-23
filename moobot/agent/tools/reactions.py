@@ -9,6 +9,7 @@ from moobot.agent.context import AgentContext
 from moobot.agent.tools.channels import (
     get_channel_error,
     get_readable_channel,
+    get_readable_channel_error,
     get_sendable_channel,
 )
 from moobot.constants import AGENT_REACTION_LIMIT, AGENT_REACTION_USER_LIMIT
@@ -117,10 +118,7 @@ async def get_message_reactions(
         else get_readable_channel(context, channel_id)
     )
     if channel is None:
-        return (
-            f"Error: {channel_mention(str(channel_id))} isn't a text channel in this server that"
-            " you and the user can both read."
-        )
+        return get_readable_channel_error(channel_id)
     try:
         message = await channel.fetch_message(message_id)
         reactions = [await get_reaction_data(reaction) for reaction in message.reactions]

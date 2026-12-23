@@ -1,13 +1,14 @@
 import logging
 import re
+from typing import Any
 
 import discord
 from discord import Message
 from discord.abc import Messageable, Snowflake
 
-from moobot.agent.prompts import ChannelMessage
+from moobot.agent.prompts import ChannelMessage, format_author, format_datetime
 from moobot.constants import AGENT_CONTEXT_MESSAGE_LIMIT
-from moobot.util.discord import mention
+from moobot.util.discord import channel_mention, mention
 
 _logger = logging.getLogger(__name__)
 
@@ -54,6 +55,23 @@ def get_context_message_content(message: Message, bot_user: discord.abc.User) ->
         get_bot_mention_regex(message, bot_user), f"@{bot_user.display_name}", message.content
     )
     return format_user_mentions(content, message, bot_user)
+
+
+def get_message_data(message: Message, bot_user: discord.abc.User) -> dict[str, Any]:
+    data: dict[str, Any] = {
+        "id": message.id,
+        "channel": channel_mention(str(message.channel.id)),
+        "sent_at": format_datetime(message.created_at),
+        "author": format_author(
+            message.author.display_name, message.author.name, message.author.id
+        ),
+        "content": get_context_message_content(message, bot_user),
+    }
+    if message.attachments:
+        data["attachments"] = [attachment.filename for attachment in message.attachments]
+    if message.reactions:
+        data["reactions"] = [f"{reaction.emoji} {reaction.count}" for reaction in message.reactions]
+    return data
 
 
 async def get_channel_context(

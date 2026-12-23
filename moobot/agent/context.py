@@ -5,7 +5,7 @@ from dataclasses import dataclass, field
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
-    from discord import Message
+    from discord import ClientUser, Message
 
     from moobot.agent.typing_indicator import TypingIndicator
     from moobot.discord.discord_bot import DiscordBot
@@ -30,6 +30,11 @@ class AgentContext:
     sent_messages: list[SentMessage] = field(default_factory=list)
     send_lock: asyncio.Lock = field(default_factory=asyncio.Lock)
     typing_indicator: TypingIndicator | None = None
+
+    def get_bot_user(self) -> ClientUser:
+        if self.bot.client.user is None:
+            raise ValueError("Bot user is not set")
+        return self.bot.client.user
 
     def get_unsent_views(self) -> list[AgentActionView]:
         return [view for view in self.views if view.message is None]

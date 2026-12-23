@@ -150,3 +150,22 @@ def test_get_current_channel_data__uncached_channel__includes_id_and_mention() -
         "category": None,
         "event": None,
     }
+
+
+def test_get_channels__excludes_calendar_announce_and_blocked_channels(
+    session: Session, mocker: MockerFixture
+) -> None:
+    channel_settings = mocker.patch("moobot.agent.tools.channels.settings")
+    channel_settings.calendar_channel_id = 60
+    channel_settings.event_announce_channel_id = 70
+    channel_settings.agent_blocked_channel_ids = [20]
+    context = _get_context(
+        [
+            _get_text_channel(10, "general"),
+            _get_text_channel(20, "rules"),
+            _get_text_channel(60, "calendar"),
+            _get_text_channel(70, "event-announcements"),
+        ]
+    )
+
+    assert [channel["id"] for channel in _invoke(get_channels, context)] == [10]

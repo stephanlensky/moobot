@@ -4,7 +4,7 @@ import re
 from collections.abc import Sequence
 from typing import TYPE_CHECKING, Any
 
-from discord import Message
+from discord import File, Message
 from discord.abc import Messageable
 
 from moobot.constants import AGENT_REPLY_ALLOWED_MENTIONS, DISCORD_MESSAGE_LENGTH_LIMIT
@@ -66,11 +66,17 @@ def split_message(text: str, limit: int = DISCORD_MESSAGE_LENGTH_LIMIT) -> list[
 
 
 async def send_chunk(
-    channel: Messageable, chunk: str, reply_to: Message | None, view: AgentActionView | None
+    channel: Messageable,
+    chunk: str | None,
+    reply_to: Message | None,
+    view: AgentActionView | None,
+    files: Sequence[File] = (),
 ) -> Message:
     kwargs: dict[str, Any] = {"allowed_mentions": AGENT_REPLY_ALLOWED_MENTIONS}
     if view is not None:
         kwargs["view"] = view
+    if files:
+        kwargs["files"] = list(files)
     if reply_to is not None:
         response = await reply_to.reply(chunk, **kwargs)
     else:
@@ -89,13 +95,23 @@ async def send_text(
     text: str,
     reply_to: Message | None,
     views: Sequence[AgentActionView] = (),
+    files: Sequence[File] = (),
 ) -> list[Message]:
-    chunks = split_message(text)
+    chunks: list[str | None] = [*split_message(text)]
+    if files and not chunks:
+        chunks.append(None)
     response_messages = []
     for index, chunk in enumerate(chunks):
-        view = views[0] if views and index == len(chunks) - 1 else None
+        is_last = index == len(chunks) - 1
+        view = views[0] if views and is_last else None
         response_messages.append(
-            await send_chunk(channel, chunk, reply_to if index == 0 else None, view)
+            await send_chunk(
+                channel,
+                chunk,
+                reply_to if index == 0 else None,
+                view,
+                files if is_last else (),
+            )
         )
     await send_views(channel, views[1:] if chunks else views)
     return response_messages
