@@ -31,3 +31,11 @@ def get_event_by_channel_id(
         query = query.filter(MoobloomEvent.deleted == False)
 
     return query.first()
+
+
+def get_channel_events(session: Session, include_deleted: bool = False) -> list[MoobloomEvent]:
+    query = session.query(MoobloomEvent).filter(MoobloomEvent.channel_id != None)
+    if not include_deleted:
+        query = query.filter(MoobloomEvent.deleted == False)
+
+    return query.all()

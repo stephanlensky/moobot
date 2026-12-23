@@ -1,6 +1,7 @@
 from agents import TResponseInputItem
 
 from moobot.agent.transcript import (
+    get_sent_message_ids,
     get_system_reminder,
     get_transcript_start_index,
     is_transcript_note,
@@ -102,3 +103,19 @@ def test_get_transcript_start_index__reminders__do_not_count_as_turns() -> None:
 
 def test_get_system_reminder__wraps_text_in_tags() -> None:
     assert get_system_reminder("moo") == "<system-reminder>\nmoo\n</system-reminder>"
+
+
+def test_get_sent_message_ids__returns_ids_from_send_message_outputs() -> None:
+    transcript: list[TResponseInputItem] = [
+        *_get_turn_items(0),
+        {"type": "function_call_output", "call_id": "call_a", "output": "Sent as message 1001"},
+        {
+            "type": "function_call_output",
+            "call_id": "call_b",
+            "output": "Error: the message is empty.",
+        },
+        {"role": "user", "content": "Sent as message 2002"},
+        {"type": "function_call_output", "call_id": "call_c", "output": "Sent as message 3003"},
+    ]
+
+    assert get_sent_message_ids(transcript) == {1001, 3003}

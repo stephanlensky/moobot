@@ -4,6 +4,15 @@ from pytest_mock import MockerFixture
 
 from moobot.agent.prompts import ChannelMessage, get_instructions, get_turn_input
 
+CHANNEL = {"id": 5, "name": "general", "channel": "<#5>", "category": None, "event": None}
+CHANNEL_SECTION = (
+    "The channel you're in, where your messages go unless you pass a channel_id:\n"
+    "<current_channel>\n"
+    '{"id": 5, "name": "general", "channel": "<#5>", "category": null, "event": null}\n'
+    "</current_channel>\n"
+    "\n"
+)
+
 
 def test_get_instructions__includes_current_time_and_timezone(mocker: MockerFixture) -> None:
     now = datetime(2026, 10, 25, 14, 30)  # noqa: DTZ001
@@ -14,11 +23,12 @@ def test_get_instructions__includes_current_time_and_timezone(mocker: MockerFixt
     assert "Sun. October 25, 2026 2:30 PM (America/New_York)" in instructions
 
 
-def test_get_turn_input__no_channel_messages__only_includes_message() -> None:
-    turn_input = get_turn_input([], "Alice", "alice", 123, "when is the hayride?")
+def test_get_turn_input__no_channel_messages__only_includes_channel_and_message() -> None:
+    turn_input = get_turn_input(CHANNEL, [], "Alice", "alice", 123, "when is the hayride?")
 
     assert turn_input == (
-        "The message to reply to, from Alice (@alice, <@123>):\n<message>\nwhen is the hayride?\n</message>"
+        CHANNEL_SECTION
+        + "The message to reply to, from Alice (@alice, <@123>):\n<message>\nwhen is the hayride?\n</message>"
     )
 
 
@@ -30,10 +40,13 @@ def test_get_turn_input__channel_messages__includes_context_before_message() -> 
         ChannelMessage("Carol", "carol", 3, datetime(2026, 10, 25, 18, 3, tzinfo=UTC), "maybe!"),
     ]
 
-    turn_input = get_turn_input(channel_messages, "Alice", "alice", 123, "when is the hayride?")
+    turn_input = get_turn_input(
+        CHANNEL, channel_messages, "Alice", "alice", 123, "when is the hayride?"
+    )
 
     assert turn_input == (
-        "Recent channel messages, oldest first. Background only, don't reply to these:\n"
+        CHANNEL_SECTION
+        + "Recent channel messages, oldest first. Background only, don't reply to these:\n"
         "<channel_context>\n"
         "[Sun. October 25, 2026 2:01 PM] Bob (@bob, <@2>): hayride anyone?\n"
         "[Sun. October 25, 2026 2:03 PM] Carol (@carol, <@3>): maybe!\n"
@@ -52,10 +65,13 @@ def test_get_turn_input__event__includes_event_before_channel_messages() -> None
     ]
     event = {"id": 7, "name": "Hayride", "location": "Mapleview Farm"}
 
-    turn_input = get_turn_input(channel_messages, "Alice", "alice", 123, "when do we leave?", event)
+    turn_input = get_turn_input(
+        CHANNEL, channel_messages, "Alice", "alice", 123, "when do we leave?", event
+    )
 
     assert turn_input == (
-        "This channel is the private channel for this event, current as of this message:\n"
+        CHANNEL_SECTION
+        + "This channel is the private channel for this event, current as of this message:\n"
         "<event_context>\n"
         '{"id": 7, "name": "Hayride", "location": "Mapleview Farm"}\n'
         "</event_context>\n"
@@ -84,3 +100,14 @@ def test_get_instructions__explains_send_message() -> None:
     assert "at most 3 times per turn" in instructions
     assert 'end your turn by writing just "Done." without calling any tools' in instructions
     assert "Anything inside <system-reminder> tags comes from the system" in instructions
+
+
+def test_get_instructions__explains_channels() -> None:
+    instructions = get_instructions()
+
+    assert "Every event gets its own private channel" in instructions
+    assert "get_channels" in instructions
+    assert "Only post in another channel when a user asks you to" in instructions
+    assert "pass that channel's id as channel_id to both send_message and add_reactions" in (
+        instructions
+    )

@@ -1,9 +1,13 @@
+import re
+
 from agents import TResponseInputItem
 
 from moobot.constants import (
     AGENT_SYSTEM_REMINDER_TAG,
     AGENT_TRANSCRIPT_TURN_LIMIT,
 )
+
+SENT_MESSAGE_PATTERN = re.compile(r"Sent as message (\d+)")
 
 
 def get_system_reminder(text: str) -> str:
@@ -30,3 +34,14 @@ def get_transcript_start_index(
     if len(user_message_indexes) <= turn_limit:
         return 0
     return user_message_indexes[-turn_limit]
+
+
+def get_sent_message_ids(transcript: list[TResponseInputItem]) -> set[int]:
+    message_ids = set()
+    for item in transcript:
+        output = item.get("output")
+        if item.get("type") != "function_call_output" or not isinstance(output, str):
+            continue
+        if match := SENT_MESSAGE_PATTERN.fullmatch(output):
+            message_ids.add(int(match.group(1)))
+    return message_ids

@@ -18,6 +18,7 @@ from agents import (
     ToolCallOutputItem,
 )
 from discord import Message
+from discord.abc import Messageable
 from sqlalchemy.exc import IntegrityError
 
 from moobot.agent.agent import continue_turn, run_turn
@@ -25,9 +26,14 @@ from moobot.agent.context import AgentContext
 from moobot.agent.history import get_channel_context, get_message_content
 from moobot.agent.messages import send_views
 from moobot.agent.prompts import get_turn_input
+from moobot.agent.tools.channels import get_current_channel_data
 from moobot.agent.tools.events import get_channel_event_data
 from moobot.agent.tools.messages import send_message_text
-from moobot.agent.transcript import get_system_reminder, get_transcript_start_index
+from moobot.agent.transcript import (
+    get_sent_message_ids,
+    get_system_reminder,
+    get_transcript_start_index,
+)
 from moobot.constants import (
     AGENT_EMPTY_OUTPUT_MESSAGE,
     AGENT_REPLY_ALLOWED_MENTIONS,
@@ -132,6 +138,12 @@ class AgentWorker:
         if self.bot.client.user is None:
             raise ValueError("Bot user is not set")
         return self.bot.client.user
+
+    def get_channel(self, channel_id: int) -> Messageable:
+        channel = self.bot.client.get_channel(channel_id)
+        if isinstance(channel, Messageable):
+            return channel
+        return self.bot.client.get_partial_messageable(channel_id)
 
     def get_transcript_lock(self, channel_id: int) -> asyncio.Lock:
         return self.transcript_locks.setdefault(channel_id, asyncio.Lock())
@@ -241,7 +253,7 @@ class AgentWorker:
         return turn
 
     async def run_queued_turn(self, channel_id: int, turn: Turn) -> None:
-        channel = self.bot.client.get_partial_messageable(channel_id)
+        channel = self.get_channel(channel_id)
         message: Message | None = None
         prompt: str | None = None
         context: AgentContext | None = None
@@ -259,7 +271,11 @@ class AgentWorker:
                     transcript = await get_transcript(turn.transcript_key)
                     transcript_start_index = get_transcript_start_index(transcript)
                     channel_messages = await get_channel_context(
-                        channel, message, turn.last_seen_message_id, self.get_bot_user()
+                        channel,
+                        message,
+                        turn.last_seen_message_id,
+                        get_sent_message_ids(transcript),
+                        self.get_bot_user(),
                     )
                     with Session() as session:
                         event = get_channel_event_data(session, self.bot.client, channel_id)
@@ -279,6 +295,7 @@ class AgentWorker:
                             " input",
                         )
                     prompt = get_turn_input(
+                        get_current_channel_data(channel, channel_id, event),
                         channel_messages,
                         turn.author_name,
                         message.author.name,
@@ -299,7 +316,7 @@ class AgentWorker:
                     result = await self.ensure_message_sent(channel_id, turn.id, result, context)
 
                 if unsent_views := context.get_unsent_views():
-                    await send_views(message, unsent_views)
+                    await send_views(message.channel, unsent_views)
                 if context.views:
                     log_turn(
                         channel_id, turn.id, f"Attached views: {get_views_text(context.views)}"

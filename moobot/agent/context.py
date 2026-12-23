@@ -14,6 +14,7 @@ if TYPE_CHECKING:
 @dataclass
 class SentMessage:
     id: int
+    channel_id: int
     text: str
 
 
@@ -30,3 +31,8 @@ class AgentContext:
 
     def get_unsent_views(self) -> list[AgentActionView]:
         return [view for view in self.views if view.message is None]
+
+    def get_reply_to(self) -> Message | None:
+        if any(sent.channel_id == self.channel_id for sent in self.sent_messages):
+            return None
+        return self.message

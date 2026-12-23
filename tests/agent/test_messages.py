@@ -97,7 +97,7 @@ def test_send_text__long_text__replies_then_sends_follow_ups() -> None:
     message = _get_message()
     text = "a" * 2000 + "b" * 10
 
-    response_messages = asyncio.run(send_text(message, text, True))
+    response_messages = asyncio.run(send_text(message.channel, text, message))
 
     message.reply.assert_awaited_once_with(
         "a" * 2000, allowed_mentions=AGENT_REPLY_ALLOWED_MENTIONS
@@ -111,7 +111,7 @@ def test_send_text__long_text__replies_then_sends_follow_ups() -> None:
 def test_send_text__not_reply__sends_every_chunk_to_channel() -> None:
     message = _get_message()
 
-    [response_message] = asyncio.run(send_text(message, "moo", False))
+    [response_message] = asyncio.run(send_text(message.channel, "moo", None))
 
     message.reply.assert_not_awaited()
     message.channel.send.assert_awaited_once_with(
@@ -125,7 +125,7 @@ def test_send_text__views__attaches_first_to_last_chunk_and_sends_extras() -> No
     first_view, second_view = _get_view("Create event: Hayride"), _get_view("Delete event: Corn")
 
     response_messages = asyncio.run(
-        send_text(message, "a" * 2000 + "b" * 10, True, [first_view, second_view])
+        send_text(message.channel, "a" * 2000 + "b" * 10, message, [first_view, second_view])
     )
 
     message.reply.assert_awaited_once_with(
@@ -144,7 +144,7 @@ def test_send_text__one_chunk_with_view__attaches_view_to_reply() -> None:
     message = _get_message()
     view = _get_view("Create event")
 
-    [response_message] = asyncio.run(send_text(message, "moo", True, [view]))
+    [response_message] = asyncio.run(send_text(message.channel, "moo", message, [view]))
 
     message.reply.assert_awaited_once_with(
         "moo", allowed_mentions=AGENT_REPLY_ALLOWED_MENTIONS, view=view
@@ -156,7 +156,7 @@ def test_send_views__sends_each_view_with_its_label() -> None:
     message = _get_message()
     view = _get_view("Create event: Hayride")
 
-    [response_message] = asyncio.run(send_views(message, [view]))
+    [response_message] = asyncio.run(send_views(message.channel, [view]))
 
     message.channel.send.assert_awaited_once_with(
         "Create event: Hayride", allowed_mentions=AGENT_REPLY_ALLOWED_MENTIONS, view=view

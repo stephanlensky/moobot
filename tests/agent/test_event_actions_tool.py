@@ -82,6 +82,7 @@ def test_tools__includes_event_action_tools() -> None:
         "start_calendar_sync",
         "stop_calendar_sync",
         "get_members",
+        "get_channels",
     ]
 
 

@@ -2,8 +2,8 @@ import asyncio
 import logging
 from collections.abc import AsyncIterator, Awaitable, Callable
 from dataclasses import dataclass
-from datetime import date
-from typing import Any
+from datetime import UTC, date, datetime
+from typing import Any, cast
 from unittest.mock import AsyncMock, MagicMock
 
 import discord
@@ -240,6 +240,7 @@ def test_worker__event_channel__includes_event_in_prompt(
             )
         )
         session.commit()
+        event_id = event.id
 
     asyncio.run(_queue_turns(mocks, _get_message(1, "where is it?")))
 
@@ -248,6 +249,59 @@ def test_worker__event_channel__includes_event_in_prompt(
     assert '"name": "Hayride"' in prompt
     assert '"location": "Mapleview Farm"' in prompt
     assert '"attending": [{"name": "Bob", "user": "<@7>"}]' in prompt
+    assert (
+        f'"event": {{"id": {event_id}, "name": "Hayride", "start_date": "2026-10-26"}}}}'
+        "\n</current_channel>"
+    ) in prompt
+
+
+def test_worker__cached_text_channel__includes_current_channel_in_prompt(mocks: Mocks) -> None:
+    text_channel = MagicMock(spec=discord.TextChannel, id=CHANNEL_ID, category=None)
+    text_channel.name = "general"
+    text_channel.fetch_message = mocks.channel.fetch_message
+    text_channel.history = mocks.channel.history
+    bot = cast(MagicMock, mocks.worker.bot)
+    bot.client.get_channel.return_value = text_channel
+
+    asyncio.run(_queue_turns(mocks, _get_message(1, "where is it?")))
+
+    _, prompt, _ = mocks.run_turn.await_args_list[0].args
+    assert prompt.startswith(
+        "The channel you're in, where your messages go unless you pass a channel_id:\n"
+        "<current_channel>\n"
+        f'{{"id": {CHANNEL_ID}, "name": "general", "channel": "<#{CHANNEL_ID}>",'
+        ' "category": null, "event": null}\n'
+        "</current_channel>"
+    )
+    text_channel.typing.assert_called_once()
+    bot.client.get_partial_messageable.assert_not_called()
+
+
+def test_worker__bot_messages__includes_only_those_missing_from_transcript(
+    mocks: Mocks,
+) -> None:
+    mocks.get_transcript.return_value = [
+        *TRANSCRIPT,
+        {"type": "function_call_output", "call_id": "call_1", "output": "Sent as message 50"},
+    ]
+    bot_messages = [
+        MagicMock(
+            id=message_id,
+            author=BOT_USER,
+            content=content,
+            mentions=[],
+            role_mentions=[],
+            created_at=datetime(2026, 10, 25, 18, 0, tzinfo=UTC),
+        )
+        for message_id, content in [(51, "poll: pizza or tacos?"), (50, "already replied")]
+    ]
+    mocks.channel.history.side_effect = lambda **kwargs: _iterate(bot_messages)
+
+    asyncio.run(_queue_turns(mocks, _get_message(100, "who's winning?")))
+
+    _, prompt, _ = mocks.run_turn.await_args_list[0].args
+    assert "poll: pizza or tacos?" in prompt
+    assert "already replied" not in prompt
 
 
 def test_worker__non_event_channel__omits_event_from_prompt(mocks: Mocks) -> None:

@@ -97,7 +97,7 @@ def test_get_channel_context__filters_and_orders_oldest_first() -> None:
         ]
     )
 
-    channel_messages = asyncio.run(get_channel_context(channel, before, 10, BOT_USER))
+    channel_messages = asyncio.run(get_channel_context(channel, before, 10, {14}, BOT_USER))
 
     assert channel_messages == [
         ChannelMessage(
@@ -125,11 +125,33 @@ def test_get_channel_context__filters_and_orders_oldest_first() -> None:
     channel.history.assert_called_once_with(limit=AGENT_CONTEXT_MESSAGE_LIMIT, before=before)
 
 
+def test_get_channel_context__bot_message_not_in_transcript__is_included() -> None:
+    before = _get_message(20, ALICE, "<@999> who's winning?", mentions=[BOT_USER])
+    channel = _get_channel(
+        [
+            _get_message(12, BOT_USER, "already in the transcript"),
+            _get_message(11, BOT_USER, "poll: pizza or tacos?"),
+        ]
+    )
+
+    channel_messages = asyncio.run(get_channel_context(channel, before, None, {12}, BOT_USER))
+
+    assert channel_messages == [
+        ChannelMessage(
+            author_name="Moobot",
+            author_username="moobot",
+            author_id=BOT_USER_ID,
+            created_at=CREATED_AT,
+            content="poll: pizza or tacos?",
+        )
+    ]
+
+
 def test_get_channel_context__no_last_seen__returns_all_messages() -> None:
     before = _get_message(20, ALICE, "<@999> hi", mentions=[BOT_USER])
     channel = _get_channel([_get_message(2, BOB, "second"), _get_message(1, ALICE, "first")])
 
-    channel_messages = asyncio.run(get_channel_context(channel, before, None, BOT_USER))
+    channel_messages = asyncio.run(get_channel_context(channel, before, None, set(), BOT_USER))
 
     assert [m.content for m in channel_messages] == ["first", "second"]
 
@@ -143,7 +165,7 @@ def test_get_channel_context__old_messages__are_included() -> None:
         ]
     )
 
-    channel_messages = asyncio.run(get_channel_context(channel, before, None, BOT_USER))
+    channel_messages = asyncio.run(get_channel_context(channel, before, None, set(), BOT_USER))
 
     assert [m.content for m in channel_messages] == ["old", "recent"]
 
@@ -153,4 +175,4 @@ def test_get_channel_context__forbidden__returns_no_messages() -> None:
     channel = MagicMock()
     channel.history = MagicMock(return_value=_raise_forbidden())
 
-    assert asyncio.run(get_channel_context(channel, before, None, BOT_USER)) == []
+    assert asyncio.run(get_channel_context(channel, before, None, set(), BOT_USER)) == []

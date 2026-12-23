@@ -130,7 +130,7 @@ def test_run_turn__send_message__sends_text_and_keeps_tool_call_in_transcript(
 
     assert result.final_output == "Done."
     message.reply.assert_awaited_once_with("mooo hi", allowed_mentions=AGENT_REPLY_ALLOWED_MENTIONS)
-    assert context.sent_messages == [SentMessage(id=1001, text="mooo hi")]
+    assert context.sent_messages == [SentMessage(id=1001, channel_id=1, text="mooo hi")]
     new_transcript = [cast(dict[str, Any], item) for item in result.to_input_list()]
     tool_call = next(item for item in new_transcript if item.get("type") == "function_call")
     tool_output = next(
@@ -158,7 +158,7 @@ def test_continue_turn__appends_input_to_previous_run(
     assert context.sent_messages == []
     continued_result = asyncio.run(continue_turn(result, AGENT_SEND_MESSAGE_REMINDER, context))
 
-    assert context.sent_messages == [SentMessage(id=1001, text="moo")]
+    assert context.sent_messages == [SentMessage(id=1001, channel_id=1, text="moo")]
     new_transcript = continued_result.to_input_list()
     assert new_transcript[0] == {"role": "user", "content": "hi"}
     assert new_transcript[2] == {"role": "user", "content": AGENT_SEND_MESSAGE_REMINDER}

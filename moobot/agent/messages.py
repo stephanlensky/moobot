@@ -5,6 +5,7 @@ from collections.abc import Sequence
 from typing import TYPE_CHECKING, Any
 
 from discord import Message
+from discord.abc import Messageable
 
 from moobot.constants import AGENT_REPLY_ALLOWED_MENTIONS, DISCORD_MESSAGE_LENGTH_LIMIT
 
@@ -65,31 +66,36 @@ def split_message(text: str, limit: int = DISCORD_MESSAGE_LENGTH_LIMIT) -> list[
 
 
 async def send_chunk(
-    message: Message, chunk: str, is_reply: bool, view: AgentActionView | None
+    channel: Messageable, chunk: str, reply_to: Message | None, view: AgentActionView | None
 ) -> Message:
     kwargs: dict[str, Any] = {"allowed_mentions": AGENT_REPLY_ALLOWED_MENTIONS}
     if view is not None:
         kwargs["view"] = view
-    if is_reply:
-        response = await message.reply(chunk, **kwargs)
+    if reply_to is not None:
+        response = await reply_to.reply(chunk, **kwargs)
     else:
-        response = await message.channel.send(chunk, **kwargs)
+        response = await channel.send(chunk, **kwargs)
     if view is not None:
         view.message = response
     return response
 
 
-async def send_views(message: Message, views: Sequence[AgentActionView]) -> list[Message]:
-    return [await send_chunk(message, view.label, False, view) for view in views]
+async def send_views(channel: Messageable, views: Sequence[AgentActionView]) -> list[Message]:
+    return [await send_chunk(channel, view.label, None, view) for view in views]
 
 
 async def send_text(
-    message: Message, text: str, is_reply: bool, views: Sequence[AgentActionView] = ()
+    channel: Messageable,
+    text: str,
+    reply_to: Message | None,
+    views: Sequence[AgentActionView] = (),
 ) -> list[Message]:
     chunks = split_message(text)
     response_messages = []
     for index, chunk in enumerate(chunks):
         view = views[0] if views and index == len(chunks) - 1 else None
-        response_messages.append(await send_chunk(message, chunk, is_reply and index == 0, view))
-    await send_views(message, views[1:] if chunks else views)
+        response_messages.append(
+            await send_chunk(channel, chunk, reply_to if index == 0 else None, view)
+        )
+    await send_views(channel, views[1:] if chunks else views)
     return response_messages

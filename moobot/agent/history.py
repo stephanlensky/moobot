@@ -60,6 +60,7 @@ async def get_channel_context(
     channel: Messageable,
     before: Message,
     last_seen_message_id: int | None,
+    transcript_message_ids: set[int],
     bot_user: discord.abc.User,
 ) -> list[ChannelMessage]:
     try:
@@ -75,7 +76,7 @@ async def get_channel_context(
     for message in sorted(messages, key=lambda m: m.id):
         if last_seen_message_id is not None and message.id <= last_seen_message_id:
             continue
-        if message.author.id == bot_user.id:
+        if message.author.id == bot_user.id and message.id in transcript_message_ids:
             continue
         content = get_context_message_content(message, bot_user)
         if not content:

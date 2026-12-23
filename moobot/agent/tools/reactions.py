@@ -5,7 +5,9 @@ from agents import RunContextWrapper, function_tool
 from discord import PartialEmoji
 
 from moobot.agent.context import AgentContext
+from moobot.agent.tools.channels import get_channel_error, get_sendable_channel
 from moobot.constants import AGENT_REACTION_LIMIT
+from moobot.util.discord import channel_mention
 
 UNKNOWN_EMOJI_ERROR_CODE = 10014
 
@@ -23,7 +25,9 @@ def get_added_text(added: list[str]) -> str:
     return f"Added {' '.join(added)}." if added else "Nothing was added."
 
 
-async def add_message_reactions(context: AgentContext, message_id: int, emoji: list[str]) -> str:
+async def add_message_reactions(
+    context: AgentContext, message_id: int, emoji: list[str], channel_id: int | None = None
+) -> str:
     if not emoji:
         return "Error: no emoji given. Nothing was added."
     if len(emoji) > AGENT_REACTION_LIMIT:
@@ -31,10 +35,22 @@ async def add_message_reactions(context: AgentContext, message_id: int, emoji: l
             f"Error: at most {AGENT_REACTION_LIMIT} emoji can be added to a message. Nothing was"
             " added."
         )
+    if channel_id is None:
+        channel_id = context.channel_id
+    channel = (
+        context.message.channel
+        if channel_id == context.channel_id
+        else get_sendable_channel(context, channel_id)
+    )
+    if channel is None:
+        return f"{get_channel_error(channel_id)} Nothing was added."
     try:
-        message = await context.message.channel.fetch_message(message_id)
+        message = await channel.fetch_message(message_id)
     except discord.NotFound:
-        return f"Error: there's no message with id {message_id} in this channel. Nothing was added."
+        return (
+            f"Error: there's no message with id {message_id} in"
+            f" {channel_mention(str(channel_id))}. Nothing was added."
+        )
     except discord.HTTPException as error:
         return f"Error: couldn't get message {message_id}: {error.text or error.status}."
 
@@ -52,9 +68,10 @@ async def add_message_reactions(context: AgentContext, message_id: int, emoji: l
 
 @function_tool(
     description_override=(
-        "Add reactions to a message in this channel, in the given order. Use it only to set up a"
-        " poll a user asked for, by reacting to your own poll message with each option's emoji."
-        f" At most {AGENT_REACTION_LIMIT} emoji per message."
+        "Add reactions to a message, in the given order. The message is looked up in the current"
+        " channel unless you pass channel_id. Use it only to set up a poll a user asked for, by"
+        " reacting to your own poll message with each option's emoji. At most"
+        f" {AGENT_REACTION_LIMIT} emoji per message."
     )
 )
 async def add_reactions(
@@ -65,5 +82,10 @@ async def add_reactions(
         "The emoji to react with, in order. Each is an emoji character, or <:name:id> for a"
         " custom server emoji.",
     ],
+    channel_id: Annotated[
+        int | None,
+        "The id of the channel the message is in, if it isn't the current channel. Use the same"
+        " channel_id you sent the poll with.",
+    ] = None,
 ) -> str:
-    return await add_message_reactions(context.context, message_id, emoji)
+    return await add_message_reactions(context.context, message_id, emoji, channel_id)
