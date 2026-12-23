@@ -8,6 +8,7 @@ from agents import (
     Tool,
     TResponseInputItem,
 )
+from openai.types.responses import ResponseInputContentParam
 
 from moobot.agent.context import AgentContext
 from moobot.agent.model import get_model
@@ -52,7 +53,9 @@ async def run_agent(input_items: list[TResponseInputItem], context: AgentContext
 
 
 async def run_turn(
-    transcript: list[TResponseInputItem], user_input: str, context: AgentContext
+    transcript: list[TResponseInputItem],
+    user_input: str | list[ResponseInputContentParam],
+    context: AgentContext,
 ) -> RunResult:
     return await run_agent([*transcript, {"role": "user", "content": user_input}], context)
 

@@ -6,8 +6,9 @@ from moobot.agent.transcript import (
     get_transcript_start_index,
     is_transcript_note,
     is_user_message,
+    remove_old_images,
 )
-from moobot.constants import AGENT_SEND_MESSAGE_REMINDER
+from moobot.constants import AGENT_OMITTED_IMAGE_TEXT, AGENT_SEND_MESSAGE_REMINDER
 
 NOTE = get_system_reminder("Button update: Alice created the event")
 REMINDER = get_system_reminder(AGENT_SEND_MESSAGE_REMINDER)
@@ -119,3 +120,36 @@ def test_get_sent_message_ids__returns_ids_from_send_message_outputs() -> None:
     ]
 
     assert get_sent_message_ids(transcript) == {1001, 3003}
+
+
+def _get_image_turn(index: int) -> TResponseInputItem:
+    return {
+        "role": "user",
+        "content": [
+            {"type": "input_text", "text": f"question {index}"},
+            {"type": "input_image", "image_url": f"data:{index}", "detail": "auto"},
+        ],
+    }
+
+
+def test_remove_old_images__replaces_images_before_recent_turns() -> None:
+    transcript = [_get_image_turn(0), *_get_turn_items(1), _get_image_turn(2), _get_image_turn(3)]
+
+    assert remove_old_images(transcript, 2) == [
+        {
+            "role": "user",
+            "content": [
+                {"type": "input_text", "text": "question 0"},
+                {"type": "input_text", "text": AGENT_OMITTED_IMAGE_TEXT},
+            ],
+        },
+        *_get_turn_items(1),
+        _get_image_turn(2),
+        _get_image_turn(3),
+    ]
+
+
+def test_remove_old_images__within_limit__keeps_images() -> None:
+    transcript = [_get_image_turn(0), _get_image_turn(1)]
+
+    assert remove_old_images(transcript, 2) == transcript

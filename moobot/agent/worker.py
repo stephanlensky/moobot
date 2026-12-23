@@ -23,9 +23,15 @@ from sqlalchemy.exc import IntegrityError
 
 from moobot.agent.agent import continue_turn, run_turn
 from moobot.agent.context import AgentContext
-from moobot.agent.history import get_channel_context, get_message_content
+from moobot.agent.history import get_channel_context, get_message_content, get_replied_message
+from moobot.agent.images import MessageImage, TurnImage, get_message_images, get_turn_images
 from moobot.agent.messages import send_views
-from moobot.agent.prompts import get_turn_input
+from moobot.agent.prompts import (
+    ChannelMessage,
+    format_author,
+    get_turn_content,
+    get_turn_input,
+)
 from moobot.agent.tools.channels import get_current_channel_data
 from moobot.agent.tools.events import get_channel_event_data
 from moobot.agent.tools.messages import send_message_text
@@ -33,6 +39,7 @@ from moobot.agent.transcript import (
     get_sent_message_ids,
     get_system_reminder,
     get_transcript_start_index,
+    remove_old_images,
 )
 from moobot.agent.typing_indicator import TypingIndicator
 from moobot.constants import (
@@ -120,6 +127,33 @@ def get_run_item_text(item: RunItem) -> str:
 def log_run_items(channel_id: int, turn_id: int, items: list[RunItem]) -> None:
     for item in items:
         log_turn(channel_id, turn_id, get_run_item_text(item))
+
+
+def get_authored_images(
+    channel_messages: list[ChannelMessage],
+    replied_message: ChannelMessage | None,
+    message: Message,
+    message_images: list[MessageImage],
+) -> list[tuple[MessageImage, str]]:
+    image_messages = [*channel_messages]
+    if replied_message is not None and replied_message.id not in {m.id for m in channel_messages}:
+        image_messages.append(replied_message)
+    authored_images = [
+        (image, format_author(m.author_name, m.author_username, m.author_id))
+        for m in image_messages
+        for image in m.images
+    ]
+    author = format_author(message.author.display_name, message.author.name, message.author.id)
+    authored_images.extend((image, author) for image in message_images)
+    return authored_images
+
+
+def get_images_text(images: list[TurnImage]) -> str:
+    return "\n".join(
+        f"- {turn_image.image.name} from message {turn_image.image.message_id}:"
+        f" {turn_image.image.url}"
+        for turn_image in images
+    )
 
 
 def get_views_text(views: Sequence[AgentActionView]) -> str:
@@ -295,6 +329,14 @@ class AgentWorker:
                             f"Trimmed {transcript_start_index} older transcript items from the model"
                             " input",
                         )
+                    replied_message = await get_replied_message(message, self.get_bot_user())
+                    message_images = get_message_images(message)
+                    turn_images = await get_turn_images(
+                        self.bot.client.http,
+                        get_authored_images(
+                            channel_messages, replied_message, message, message_images
+                        ),
+                    )
                     prompt = get_turn_input(
                         get_current_channel_data(channel, channel_id, event),
                         channel_messages,
@@ -303,8 +345,12 @@ class AgentWorker:
                         turn.author_id,
                         turn.content,
                         event,
+                        message_images,
+                        replied_message,
                     )
                     log_turn(channel_id, turn.id, f"Prompt:\n{prompt}")
+                    if turn_images:
+                        log_turn(channel_id, turn.id, f"Images:\n{get_images_text(turn_images)}")
                     context = AgentContext(
                         bot=self.bot,
                         channel_id=channel_id,
@@ -313,7 +359,11 @@ class AgentWorker:
                         message=message,
                         typing_indicator=typing_indicator,
                     )
-                    result = await run_turn(transcript[transcript_start_index:], prompt, context)
+                    result = await run_turn(
+                        transcript[transcript_start_index:],
+                        get_turn_content(prompt, turn_images),
+                        context,
+                    )
                     log_run_items(channel_id, turn.id, result.new_items)
                     result = await self.ensure_message_sent(channel_id, turn.id, result, context)
 
@@ -325,7 +375,9 @@ class AgentWorker:
                     )
                 await set_transcript(
                     turn.transcript_key,
-                    [*transcript[:transcript_start_index], *result.to_input_list()],
+                    remove_old_images(
+                        [*transcript[:transcript_start_index], *result.to_input_list()]
+                    ),
                 )
             with Session() as session:
                 set_last_seen_message_id(session, turn.conversation_id, turn.message_id)

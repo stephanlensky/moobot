@@ -3,7 +3,9 @@ import re
 from agents import TResponseInputItem
 
 from moobot.constants import (
+    AGENT_OMITTED_IMAGE_TEXT,
     AGENT_SYSTEM_REMINDER_TAG,
+    AGENT_TRANSCRIPT_IMAGE_TURN_LIMIT,
     AGENT_TRANSCRIPT_TURN_LIMIT,
 )
 
@@ -45,3 +47,27 @@ def get_sent_message_ids(transcript: list[TResponseInputItem]) -> set[int]:
         if match := SENT_MESSAGE_PATTERN.fullmatch(output):
             message_ids.add(int(match.group(1)))
     return message_ids
+
+
+def remove_image_content(item: TResponseInputItem) -> TResponseInputItem:
+    content = item.get("content")
+    if not isinstance(content, list):
+        return item
+    return {
+        **item,
+        "content": [
+            {"type": "input_text", "text": AGENT_OMITTED_IMAGE_TEXT}
+            if part.get("type") == "input_image"
+            else part
+            for part in content
+        ],
+    }  # type: ignore[return-value]
+
+
+def remove_old_images(
+    transcript: list[TResponseInputItem], turn_limit: int = AGENT_TRANSCRIPT_IMAGE_TURN_LIMIT
+) -> list[TResponseInputItem]:
+    start_index = get_transcript_start_index(transcript, turn_limit)
+    return [remove_image_content(item) for item in transcript[:start_index]] + transcript[
+        start_index:
+    ]

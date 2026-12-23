@@ -786,3 +786,69 @@ def test_add_transcript_note__during_turn__waits_for_turn_and_keeps_both(
         *NEW_TRANSCRIPT,
         {"role": "user", "content": get_system_reminder(NOTE)},
     ]
+
+
+def test_worker__message_images__passes_labeled_images_and_strips_old_ones(
+    mocks: Mocks, mocker: MockerFixture
+) -> None:
+    message = _get_message(1, "what is this?")
+    attachment = MagicMock(content_type="image/png", size=100, url="https://cdn/cow.png")
+    attachment.filename = "cow.png"
+    message.attachments = [attachment]
+    mocker.patch("moobot.agent.images.get_image_data_url", return_value="data:image/jpeg;base64,x")
+    mocker.patch.object(
+        mocks.worker.bot.client.http, "get_from_cdn", AsyncMock(return_value=b"png")
+    )
+    remove_old_images = mocker.patch(
+        "moobot.agent.worker.remove_old_images", side_effect=lambda transcript: transcript
+    )
+
+    asyncio.run(_queue_turns(mocks, message))
+
+    _, content, _ = mocks.run_turn.await_args_list[0].args
+    assert "what is this? [images: cow.png]" in content[0]["text"]
+    assert content[1:] == [
+        {"type": "input_text", "text": "Image cow.png from message 1 by Alice (@alice, <@42>):"},
+        {"type": "input_image", "image_url": "data:image/jpeg;base64,x", "detail": "auto"},
+    ]
+    remove_old_images.assert_called_once_with(NEW_TRANSCRIPT)
+
+
+def test_worker__reply_to_old_image__passes_replied_message_and_image(
+    mocks: Mocks, mocker: MockerFixture
+) -> None:
+    message = _get_message(5, "what is this?")
+    replied_message = MagicMock(
+        spec=discord.Message,
+        id=2,
+        content="",
+        mentions=[],
+        reactions=[],
+        created_at=datetime(2026, 10, 25, 18, 1, tzinfo=UTC),
+        author=MagicMock(id=43, display_name="Bob"),
+    )
+    replied_message.author.name = "bob"
+    attachment = MagicMock(content_type="image/png", size=100, url="https://cdn/barn.png")
+    attachment.filename = "barn.png"
+    replied_message.attachments = [attachment]
+    message.reference = MagicMock(
+        type=discord.MessageReferenceType.reply,
+        message_id=2,
+        channel_id=CHANNEL_ID,
+        resolved=replied_message,
+    )
+    mocker.patch("moobot.agent.images.get_image_data_url", return_value="data:image/jpeg;base64,x")
+    mocker.patch.object(
+        mocks.worker.bot.client.http, "get_from_cdn", AsyncMock(return_value=b"png")
+    )
+
+    asyncio.run(_queue_turns(mocks, message))
+
+    _, content, _ = mocks.run_turn.await_args_list[0].args
+    assert (
+        "<replied_message>\n[Sun. October 25, 2026 2:01 PM] (message 2) Bob" in content[0]["text"]
+    )
+    assert content[1:] == [
+        {"type": "input_text", "text": "Image barn.png from message 2 by Bob (@bob, <@43>):"},
+        {"type": "input_image", "image_url": "data:image/jpeg;base64,x", "detail": "auto"},
+    ]

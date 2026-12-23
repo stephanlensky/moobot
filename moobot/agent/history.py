@@ -6,6 +6,7 @@ import discord
 from discord import Message
 from discord.abc import Messageable, Snowflake
 
+from moobot.agent.images import get_message_images
 from moobot.agent.prompts import ChannelMessage, format_author, format_datetime
 from moobot.constants import AGENT_CONTEXT_MESSAGE_LIMIT
 from moobot.util.discord import channel_mention, mention
@@ -96,18 +97,44 @@ async def get_channel_context(
             continue
         if message.author.id == bot_user.id and message.id in transcript_message_ids:
             continue
-        content = get_context_message_content(message, bot_user)
-        if not content:
-            continue
-        channel_messages.append(
-            ChannelMessage(
-                id=message.id,
-                author_name=message.author.display_name,
-                author_username=message.author.name,
-                author_id=message.author.id,
-                created_at=message.created_at,
-                content=content,
-                reactions=[f"{reaction.emoji} {reaction.count}" for reaction in message.reactions],
-            )
-        )
+        channel_message = get_channel_message(message, bot_user)
+        if channel_message.content or channel_message.images:
+            channel_messages.append(channel_message)
     return channel_messages
+
+
+def get_channel_message(message: Message, bot_user: discord.abc.User) -> ChannelMessage:
+    return ChannelMessage(
+        id=message.id,
+        author_name=message.author.display_name,
+        author_username=message.author.name,
+        author_id=message.author.id,
+        created_at=message.created_at,
+        content=get_context_message_content(message, bot_user),
+        reactions=[f"{reaction.emoji} {reaction.count}" for reaction in message.reactions],
+        images=get_message_images(message),
+    )
+
+
+async def get_replied_message(
+    message: Message, bot_user: discord.abc.User
+) -> ChannelMessage | None:
+    reference = message.reference
+    if (
+        reference is None
+        or reference.type != discord.MessageReferenceType.reply
+        or reference.message_id is None
+        or reference.channel_id != message.channel.id
+    ):
+        return None
+    replied_message = reference.resolved
+    if not isinstance(replied_message, Message):
+        try:
+            replied_message = await message.channel.fetch_message(reference.message_id)
+        except discord.HTTPException as error:
+            _logger.warning(
+                f"Couldn't fetch message {reference.message_id} replied to by message"
+                f" {message.id}: {error.text or error.status}"
+            )
+            return None
+    return get_channel_message(replied_message, bot_user)

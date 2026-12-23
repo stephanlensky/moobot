@@ -1,7 +1,7 @@
 import asyncio
 from collections.abc import AsyncIterator
 from datetime import UTC, datetime, timedelta
-from unittest.mock import MagicMock
+from unittest.mock import AsyncMock, MagicMock
 
 import discord
 
@@ -9,7 +9,9 @@ from moobot.agent.history import (
     get_channel_context,
     get_context_message_content,
     get_message_content,
+    get_replied_message,
 )
+from moobot.agent.images import MessageImage
 from moobot.agent.prompts import ChannelMessage
 from moobot.constants import AGENT_CONTEXT_MESSAGE_LIMIT
 
@@ -37,6 +39,7 @@ def _get_message(
     reactions: list[MagicMock] | None = None,
 ) -> MagicMock:
     return MagicMock(
+        spec=discord.Message,
         id=message_id,
         author=author,
         content=content,
@@ -193,3 +196,75 @@ def test_get_channel_context__reactions__includes_emoji_counts() -> None:
 
     assert channel_message.id == 11
     assert channel_message.reactions == ["🍕 3", "🌮 1"]
+
+
+def test_get_channel_context__image_only_message__is_included_with_images() -> None:
+    before = _get_message(20, ALICE, "<@999> what is this?", mentions=[BOT_USER])
+    image_message = _get_message(11, BOB, "")
+    attachment = MagicMock(content_type="image/png", size=100, url="https://cdn/cow.png")
+    attachment.filename = "cow.png"
+    image_message.attachments = [attachment]
+    channel = _get_channel([image_message])
+
+    [channel_message] = asyncio.run(get_channel_context(channel, before, None, set(), BOT_USER))
+
+    assert channel_message.content == ""
+    assert channel_message.images == [MessageImage(11, "cow.png", "https://cdn/cow.png")]
+
+
+def _get_reply(replied_message_id: int, resolved: MagicMock | None) -> MagicMock:
+    message = _get_message(30, ALICE, "<@999> what is this?", mentions=[BOT_USER])
+    message.channel.id = 5
+    message.reference = MagicMock(
+        type=discord.MessageReferenceType.reply,
+        message_id=replied_message_id,
+        channel_id=5,
+        resolved=resolved,
+    )
+    return message
+
+
+def test_get_replied_message__resolved_reply__returns_replied_message() -> None:
+    message = _get_reply(11, _get_message(11, BOB, "look <@999>", mentions=[BOT_USER]))
+
+    replied_message = asyncio.run(get_replied_message(message, BOT_USER))
+
+    assert replied_message == ChannelMessage(
+        id=11,
+        author_name="Bob",
+        author_username="bob",
+        author_id=2,
+        created_at=CREATED_AT,
+        content="look @Moobot",
+    )
+    message.channel.fetch_message.assert_not_called()
+
+
+def test_get_replied_message__unresolved_reply__fetches_replied_message() -> None:
+    message = _get_reply(11, None)
+    message.channel.fetch_message = AsyncMock(return_value=_get_message(11, BOB, "old news"))
+
+    replied_message = asyncio.run(get_replied_message(message, BOT_USER))
+
+    assert replied_message is not None
+    assert replied_message.content == "old news"
+    message.channel.fetch_message.assert_awaited_once_with(11)
+
+
+def test_get_replied_message__fetch_fails__returns_none() -> None:
+    message = _get_reply(11, None)
+    message.channel.fetch_message = AsyncMock(
+        side_effect=discord.NotFound(MagicMock(status=404, reason="Not Found"), "Unknown Message")
+    )
+
+    assert asyncio.run(get_replied_message(message, BOT_USER)) is None
+
+
+def test_get_replied_message__not_a_reply__returns_none() -> None:
+    message = _get_reply(11, _get_message(11, BOB, "forwarded"))
+    message.reference.type = discord.MessageReferenceType.forward
+    no_reference = _get_message(31, ALICE, "<@999> hi", mentions=[BOT_USER])
+    no_reference.reference = None
+
+    assert asyncio.run(get_replied_message(message, BOT_USER)) is None
+    assert asyncio.run(get_replied_message(no_reference, BOT_USER)) is None
