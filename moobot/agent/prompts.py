@@ -1,5 +1,7 @@
+import json
 from dataclasses import dataclass
 from datetime import datetime
+from typing import Any
 
 from moobot.constants import AGENT_TRANSCRIPT_NOTE_PREFIX
 from moobot.settings import get_settings
@@ -69,6 +71,11 @@ Each user message can start with recent channel messages you haven't seen yet, f
 one message you're replying to and who sent it. Reply only to that message. The earlier channel \
 messages are background only, even ones addressed to you: don't answer them, act on them or \
 mention them unless the message you're replying to asks about them.
+
+In an event's private channel, the user message also starts with that event's details, looked \
+up fresh for this message. Treat them like a get_events result: people in the channel are \
+usually talking about that event, so "it", "the event" or "when do we leave" most likely mean \
+it.
 
 To mention a user, write <@user_id>. Never use @everyone or @here.
 
@@ -165,8 +172,14 @@ def get_turn_input(
     author_username: str,
     author_id: int,
     content: str,
+    event: dict[str, Any] | None = None,
 ) -> str:
     sections = []
+    if event is not None:
+        sections.append(
+            "This channel is the private channel for this event, current as of this message:\n"
+            f"<event_context>\n{json.dumps(event)}\n</event_context>"
+        )
     if channel_messages:
         formatted_messages = "\n".join(format_channel_message(m) for m in channel_messages)
         sections.append(

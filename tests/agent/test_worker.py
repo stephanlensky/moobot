@@ -2,6 +2,7 @@ import asyncio
 import logging
 from collections.abc import AsyncIterator
 from dataclasses import dataclass
+from datetime import date
 from unittest.mock import AsyncMock, MagicMock, call
 
 import discord
@@ -35,7 +36,7 @@ from moobot.db.crud.agent import (
     get_or_create_active_conversation,
     set_turn_running,
 )
-from moobot.db.models import AgentConversation, AgentTurn, AgentTurnStatus
+from moobot.db.models import AgentConversation, AgentTurn, AgentTurnStatus, MoobloomEvent
 from tests.agent.test_transcript import _get_transcript, _get_turn_items
 
 CHANNEL_ID = 1234
@@ -285,6 +286,36 @@ def test_worker__success__replies_and_completes_turn(
     assert turn.started_at is not None
     assert turn.finished_at is not None
     assert _get_conversation(test_db_session).last_seen_message_id == "1"
+
+
+def test_worker__event_channel__includes_event_in_prompt(
+    test_db_session: sessionmaker[Session], mocks: Mocks
+) -> None:
+    with test_db_session() as session:
+        session.add(
+            MoobloomEvent(
+                name="Hayride",
+                start_date=date(2026, 10, 26),
+                end_date=date(2026, 10, 26),
+                location="Mapleview Farm",
+                channel_id=str(CHANNEL_ID),
+            )
+        )
+        session.commit()
+
+    asyncio.run(_queue_turns(mocks, _get_message(1, "where is it?")))
+
+    _, prompt, _ = mocks.run_turn.await_args_list[0].args
+    assert "<event_context>" in prompt
+    assert '"name": "Hayride"' in prompt
+    assert '"location": "Mapleview Farm"' in prompt
+
+
+def test_worker__non_event_channel__omits_event_from_prompt(mocks: Mocks) -> None:
+    asyncio.run(_queue_turns(mocks, _get_message(1, "where is it?")))
+
+    _, prompt, _ = mocks.run_turn.await_args_list[0].args
+    assert "<event_context>" not in prompt
 
 
 @pytest.mark.parametrize("final_output", ["", "  \n", None])

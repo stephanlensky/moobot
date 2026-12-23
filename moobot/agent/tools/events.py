@@ -6,6 +6,7 @@ from sqlalchemy.orm import Session as SessionCls
 from sqlalchemy.orm import selectinload
 
 from moobot.agent.context import AgentContext
+from moobot.db.crud.events import get_event_by_channel_id
 from moobot.db.models import MoobloomEvent, MoobloomEventAttendanceType
 from moobot.db.session import Session
 from moobot.util.discord import channel_mention
@@ -51,6 +52,11 @@ def get_events_data(
 
     events = query.order_by(MoobloomEvent.start_date, MoobloomEvent.start_time).all()
     return [get_event_data(event) for event in events]
+
+
+def get_channel_event_data(session: SessionCls, channel_id: int) -> dict[str, Any] | None:
+    event = get_event_by_channel_id(session, channel_id)
+    return get_event_data(event) if event is not None else None
 
 
 @function_tool(

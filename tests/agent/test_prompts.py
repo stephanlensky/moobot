@@ -44,6 +44,32 @@ def test_get_turn_input__channel_messages__includes_context_before_message() -> 
     )
 
 
+def test_get_turn_input__event__includes_event_before_channel_messages() -> None:
+    channel_messages = [
+        ChannelMessage(
+            "Bob", "bob", 2, datetime(2026, 10, 25, 18, 1, tzinfo=UTC), "hayride anyone?"
+        ),
+    ]
+    event = {"id": 7, "name": "Hayride", "location": "Mapleview Farm"}
+
+    turn_input = get_turn_input(channel_messages, "Alice", "alice", 123, "when do we leave?", event)
+
+    assert turn_input == (
+        "This channel is the private channel for this event, current as of this message:\n"
+        "<event_context>\n"
+        '{"id": 7, "name": "Hayride", "location": "Mapleview Farm"}\n'
+        "</event_context>\n"
+        "\n"
+        "Recent channel messages, oldest first. Background only, don't reply to these:\n"
+        "<channel_context>\n"
+        "[Sun. October 25, 2026 2:01 PM] Bob (@bob, <@2>): hayride anyone?\n"
+        "</channel_context>\n"
+        "\n"
+        "The message to reply to, from Alice (@alice, <@123>):\n"
+        "<message>\nwhen do we leave?\n</message>"
+    )
+
+
 def test_get_instructions__explains_transcript_notes() -> None:
     instructions = get_instructions()
 

@@ -24,6 +24,7 @@ from moobot.agent.agent import run_turn
 from moobot.agent.context import AgentContext
 from moobot.agent.history import get_channel_context, get_message_content
 from moobot.agent.prompts import get_turn_input
+from moobot.agent.tools.events import get_channel_event_data
 from moobot.agent.transcript import get_transcript_start_index
 from moobot.constants import (
     AGENT_EMPTY_OUTPUT_MESSAGE,
@@ -336,12 +337,16 @@ class AgentWorker:
                     channel_messages = await get_channel_context(
                         channel, message, turn.last_seen_message_id, self.get_bot_user()
                     )
+                    with Session() as session:
+                        event = get_channel_event_data(session, channel_id)
                     log_turn(
                         channel_id,
                         turn.id,
                         f"Started turn for message {turn.message_id} with {len(transcript)}"
                         f" transcript items and {len(channel_messages)} channel context messages",
                     )
+                    if event is not None:
+                        log_turn(channel_id, turn.id, f"Added context for event {event['id']}")
                     if transcript_start_index > 0:
                         log_turn(
                             channel_id,
@@ -355,6 +360,7 @@ class AgentWorker:
                         message.author.name,
                         turn.author_id,
                         turn.content,
+                        event,
                     )
                     log_turn(channel_id, turn.id, f"Prompt:\n{prompt}")
                     context = AgentContext(

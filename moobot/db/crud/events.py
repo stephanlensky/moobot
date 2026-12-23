@@ -21,3 +21,13 @@ def get_event_by_name(
         query = query.filter(MoobloomEvent.deleted == False)
 
     return query.first()
+
+
+def get_event_by_channel_id(
+    session: Session, channel_id: int, include_deleted: bool = False
+) -> MoobloomEvent | None:
+    query = session.query(MoobloomEvent).filter(MoobloomEvent.channel_id == str(channel_id))
+    if not include_deleted:
+        query = query.filter(MoobloomEvent.deleted == False)
+
+    return query.first()

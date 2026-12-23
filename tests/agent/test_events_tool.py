@@ -5,7 +5,7 @@ import pytest
 from pytest_mock import MockerFixture
 from sqlalchemy.orm import Session, sessionmaker
 
-from moobot.agent.tools.events import get_events_data
+from moobot.agent.tools.events import get_channel_event_data, get_events_data
 from moobot.db.models import MoobloomEvent, MoobloomEventAttendanceType, MoobloomEventRSVP
 
 TODAY = date(2026, 10, 25)
@@ -114,3 +114,24 @@ def test_get_events_data__event_without_optional_fields__returns_nulls(session: 
     assert event["location"] is None
     assert event["channel"] is None
     assert event["rsvp_counts"] == {"attending": 0, "maybe": 0, "no": 0}
+
+
+def test_get_channel_event_data__event_channel__returns_event_data(session: Session) -> None:
+    event = _create_event(session, "Hayride", date(2026, 10, 26), channel_id="999")
+    _create_event(session, "Pumpkin Patch", date(2026, 10, 31), channel_id="888")
+
+    event_data = get_channel_event_data(session, 999)
+
+    assert event_data is not None
+    assert event_data["id"] == event.id
+    assert event_data["name"] == "Hayride"
+    assert event_data["channel"] == "<#999>"
+
+
+def test_get_channel_event_data__only_deleted_or_other_channel_events__returns_none(
+    session: Session,
+) -> None:
+    _create_event(session, "Hayride", date(2026, 10, 26), channel_id="999", deleted=True)
+    _create_event(session, "Pumpkin Patch", date(2026, 10, 31), channel_id="888")
+
+    assert get_channel_event_data(session, 999) is None
