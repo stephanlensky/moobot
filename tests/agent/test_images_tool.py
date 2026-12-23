@@ -12,7 +12,7 @@ from moobot.agent.tools.images import draw_image
 from moobot.constants import AGENT_SEND_MESSAGE_LIMIT
 from tests.agent.test_channels_tool import BOT_MEMBER, _get_guild, _get_text_channel
 
-PROGRAM = "line 10 10 50 50\nellipse 20 20 40 40"
+PROGRAM = "color sky\nfill 0 0\ncolor black\nline 10 10 50 50\nellipse 20 20 40 40"
 
 
 GENERAL_CHANNEL_ID = 10

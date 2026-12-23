@@ -110,6 +110,7 @@ def test_get_instructions__explains_send_message() -> None:
     assert "An image from draw_image counts as one of them" in instructions
     assert "you're proud of every picture" in instructions
     assert '"mrw at the party"' in instructions
+    assert "Every picture needs a background" in instructions
     assert "Only give the details someone actually asked about" in instructions
     assert "Never apologize for a drawing" in instructions
     assert 'end your turn by writing just "Done." without calling any tools' in instructions

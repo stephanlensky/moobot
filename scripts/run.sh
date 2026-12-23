@@ -20,6 +20,7 @@ cleanup() {
     while ps -p $bot_pid > /dev/null 2>&1; do sleep 1; done
     kill -TERM $server_pid
     while ps -p $server_pid > /dev/null 2>&1; do sleep 1; done
+    exit 0
 }
 
 trap cleanup TERM INT

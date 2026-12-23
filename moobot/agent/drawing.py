@@ -11,6 +11,7 @@ from moobot.constants import (
     AGENT_DRAWING_COORDINATE_LIMIT,
     AGENT_DRAWING_DISPLAY_SIZE,
     AGENT_DRAWING_MAX_SIZE,
+    AGENT_DRAWING_MAX_WHITE_FRACTION,
     AGENT_DRAWING_MIN_SIZE,
 )
 
@@ -148,6 +149,12 @@ class Drawing:
             case "fill":
                 self.fill_area((numbers[0], numbers[1]))
 
+    def get_white_fraction(self) -> float:
+        pixel_count = self.image.width * self.image.height
+        colors = self.image.getcolors(maxcolors=pixel_count) or []
+        white = AGENT_DRAWING_COLORS["white"]
+        return sum(count for count, color in colors if color == white) / pixel_count
+
     def get_png(self) -> bytes:
         image = self.image
         scale = AGENT_DRAWING_DISPLAY_SIZE // max(image.width, image.height)
@@ -179,4 +186,9 @@ def get_drawing(width: int, height: int, program: str) -> bytes:
             drawing.run_command(command)
         except DrawingError as error:
             raise DrawingError(f"command {number} ({command!r}): {error}")
+    if (white_fraction := drawing.get_white_fraction()) > AGENT_DRAWING_MAX_WHITE_FRACTION:
+        raise DrawingError(
+            f"{white_fraction:.0%} of the canvas is still plain white. Give the picture a"
+            " background (sky, grass, a room, whatever fits) and send the whole program again"
+        )
     return drawing.get_png()

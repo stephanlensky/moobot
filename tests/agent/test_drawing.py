@@ -7,13 +7,15 @@ from PIL import Image
 from moobot.agent.drawing import DrawingError, get_commands, get_drawing
 from moobot.constants import AGENT_DRAWING_COLORS
 
-WHITE = AGENT_DRAWING_COLORS["white"]
+BACKGROUND = AGENT_DRAWING_COLORS["sky"]
 BLACK = AGENT_DRAWING_COLORS["black"]
 RED = AGENT_DRAWING_COLORS["red"]
+BACKGROUND_PROGRAM = "color sky\nfill 0 0\ncolor black\n"
 
 
 def _draw(program: str, width: int = 600, height: int = 600) -> Image.Image:
-    return Image.open(BytesIO(get_drawing(width, height, program))).convert("RGB")
+    drawing = get_drawing(width, height, BACKGROUND_PROGRAM + program)
+    return Image.open(BytesIO(drawing)).convert("RGB")
 
 
 def _count(image: Image.Image, color: tuple[int, int, int]) -> int:
@@ -33,7 +35,7 @@ def test_get_drawing__scales_small_canvas_up_with_hard_pixels() -> None:
 
     assert image.size == (512, 256)
     assert image.getpixel((7, 7)) == BLACK
-    assert image.getpixel((8, 8)) == WHITE
+    assert image.getpixel((8, 8)) == BACKGROUND
 
 
 def test_line__draws_with_brush_size() -> None:
@@ -41,21 +43,21 @@ def test_line__draws_with_brush_size() -> None:
 
     assert image.getpixel((300, 298)) == BLACK
     assert image.getpixel((300, 302)) == BLACK
-    assert image.getpixel((300, 305)) == WHITE
+    assert image.getpixel((300, 305)) == BACKGROUND
 
 
 def test_curve__bends_toward_control_point() -> None:
     image = _draw("curve 100 300 300 100 500 300")
 
     assert image.getpixel((300, 200)) == BLACK
-    assert image.getpixel((300, 300)) == WHITE
+    assert image.getpixel((300, 300)) == BACKGROUND
 
 
 def test_fill__fills_closed_shape_only() -> None:
     image = _draw("color red\nrectangle 100 100 199 199\nfill 150 150")
 
     assert image.getpixel((150, 150)) == RED
-    assert image.getpixel((300, 300)) == WHITE
+    assert image.getpixel((300, 300)) == BACKGROUND
     assert _count(image, RED) == 100 * 100
 
 
@@ -70,7 +72,7 @@ def test_ellipse__draws_outline() -> None:
     image = _draw("ellipse 100 100 300 300")
 
     assert image.getpixel((200, 101)) == BLACK
-    assert image.getpixel((200, 200)) == WHITE
+    assert image.getpixel((200, 200)) == BACKGROUND
 
 
 def test_spray__is_the_same_for_the_same_program() -> None:
@@ -100,6 +102,15 @@ def test_spray__is_the_same_for_the_same_program() -> None:
 def test_get_drawing__invalid_program__raises(program: str, message: str) -> None:
     with pytest.raises(DrawingError, match=re.escape(message)):
         get_drawing(600, 600, program)
+
+
+def test_get_drawing__mostly_white_canvas__raises() -> None:
+    with pytest.raises(DrawingError, match="91% of the canvas is still plain white"):
+        get_drawing(100, 100, "rectangle 0 0 29 29\ncolor red\nfill 10 10")
+
+
+def test_get_drawing__white_at_limit__is_allowed() -> None:
+    assert get_drawing(100, 100, "rectangle 0 0 49 49\ncolor red\nfill 10 10")
 
 
 @pytest.mark.parametrize(("width", "height"), [(31, 100), (100, 801)])

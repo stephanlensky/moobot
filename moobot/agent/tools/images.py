@@ -13,6 +13,7 @@ from moobot.constants import (
     AGENT_DRAWING_COLORS,
     AGENT_DRAWING_COMMAND_LIMIT,
     AGENT_DRAWING_MAX_SIZE,
+    AGENT_DRAWING_MAX_WHITE_FRACTION,
     AGENT_DRAWING_MIN_SIZE,
     AGENT_IMAGE_FILENAME,
     AGENT_SEND_MESSAGE_LIMIT,
@@ -68,7 +69,9 @@ async def send_drawing(
         "- fill <x> <y>: paint bucket, fills the area of the same color around x y\n"
         "There is no text command: any words have to be drawn letter by letter with strokes.\n\n"
         "Give every picture a background instead of leaving the subject floating on white: sky"
-        " and grass, a room, a starry night, a party, whatever fits the scene."
+        " and grass, a room, a starry night, a party, whatever fits the scene. A drawing that"
+        f" leaves more than {AGENT_DRAWING_MAX_WHITE_FRACTION:.0%} of the canvas plain white is"
+        " rejected."
     )
 )
 async def draw_image(
