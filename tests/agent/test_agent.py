@@ -46,10 +46,12 @@ def set_model(mocker: MockerFixture) -> Generator[None]:
     get_model.cache_clear()
 
 
-def _get_tool_call(name: str, arguments: dict[str, Any]) -> ResponseFunctionToolCall:
+def _get_tool_call(
+    name: str, arguments: dict[str, Any], call_id: str = "call_1"
+) -> ResponseFunctionToolCall:
     return ResponseFunctionToolCall(
-        id="fc_1",
-        call_id="call_1",
+        id=f"fc_{call_id}",
+        call_id=call_id,
         name=name,
         arguments=json.dumps(arguments),
         type="function_call",
@@ -163,3 +165,43 @@ def test_continue_turn__appends_input_to_previous_run(
     assert new_transcript[0] == {"role": "user", "content": "hi"}
     assert new_transcript[2] == {"role": "user", "content": AGENT_SEND_MESSAGE_REMINDER}
     assert len(model.inputs) == 3
+
+
+def test_run_turn__tool_after_send_message__restarts_typing(
+    test_db_session: sessionmaker[Session], mocker: MockerFixture, set_model: None
+) -> None:
+    mocker.patch("moobot.agent.tools.events.Session", test_db_session)
+    model = FakeModel(
+        [
+            [_get_tool_call("send_message", {"text": "checking"})],
+            [_get_tool_call("get_events", {"name": "hay", "include_past": False}, "call_2")],
+            [_get_tool_call("send_message", {"text": "no hayride"}, "call_3")],
+            [_get_message("Done.")],
+        ]
+    )
+    mocker.patch("moobot.agent.model.OpenAIChatCompletionsModel", return_value=model)
+    context, message = _get_context()
+    message.channel.send = AsyncMock(return_value=MagicMock(id=1002))
+    typing_indicator = MagicMock(start=AsyncMock(), stop=AsyncMock())
+    context.typing_indicator = typing_indicator
+
+    asyncio.run(run_turn([], "is there a hayride?", context))
+
+    assert [call[0] for call in typing_indicator.method_calls] == ["stop", "start", "stop"]
+
+
+def test_run_turn__only_send_message__does_not_restart_typing(
+    mocker: MockerFixture, set_model: None
+) -> None:
+    model = FakeModel(
+        [[_get_tool_call("send_message", {"text": "mooo hi"})], [_get_message("Done.")]]
+    )
+    mocker.patch("moobot.agent.model.OpenAIChatCompletionsModel", return_value=model)
+    context, _ = _get_context()
+    typing_indicator = MagicMock(start=AsyncMock(), stop=AsyncMock())
+    context.typing_indicator = typing_indicator
+
+    asyncio.run(run_turn([], "hi", context))
+
+    typing_indicator.stop.assert_awaited_once()
+    typing_indicator.start.assert_not_awaited()

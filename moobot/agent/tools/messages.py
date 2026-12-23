@@ -13,6 +13,7 @@ async def send_channel_text(
     context: AgentContext, text: str, channel_id: int
 ) -> list[Message] | None:
     if channel_id == context.channel_id:
+        await context.stop_typing()
         return await send_text(
             context.message.channel, text, context.get_reply_to(), context.get_unsent_views()
         )

@@ -34,6 +34,7 @@ from moobot.agent.transcript import (
     get_system_reminder,
     get_transcript_start_index,
 )
+from moobot.agent.typing_indicator import TypingIndicator
 from moobot.constants import (
     AGENT_EMPTY_OUTPUT_MESSAGE,
     AGENT_REPLY_ALLOWED_MENTIONS,
@@ -267,7 +268,7 @@ class AgentWorker:
                 return
 
             async with self.get_transcript_lock(channel_id):
-                async with channel.typing():
+                async with TypingIndicator(channel) as typing_indicator:
                     transcript = await get_transcript(turn.transcript_key)
                     transcript_start_index = get_transcript_start_index(transcript)
                     channel_messages = await get_channel_context(
@@ -310,6 +311,7 @@ class AgentWorker:
                         author_id=turn.author_id,
                         author_name=turn.author_name,
                         message=message,
+                        typing_indicator=typing_indicator,
                     )
                     result = await run_turn(transcript[transcript_start_index:], prompt, context)
                     log_run_items(channel_id, turn.id, result.new_items)
