@@ -10,12 +10,12 @@ from moobot.agent.context import AgentContext
 from moobot.calendar_sync import (
     get_display_name,
     get_guild_member,
-    handle_google_calendar_sync_on_birthday_change,
+    handle_calendar_sync_on_birthday_change,
 )
 from moobot.db.crud import birthdays as birthday_crud
 from moobot.db.session import Session
+from moobot.util.calendar_event import BIRTHDAY_START_YEAR
 from moobot.util.discord import mention
-from moobot.util.google import BIRTHDAY_START_YEAR
 from moobot.util.time import today as local_today
 
 USER_ID_PATTERN = re.compile(r"^(?:<@!?)?(\d+)>?$")
@@ -106,10 +106,10 @@ async def set_birthday(
 
     with Session() as session:
         birthday_crud.set_birthday(session, birthday_user_id, month, day)
-    handle_google_calendar_sync_on_birthday_change(context.context.bot.client, birthday_user_id)
+    handle_calendar_sync_on_birthday_change(context.context.bot.client, birthday_user_id)
     return (
         f"Saved {name}'s birthday as {format_birthday(month, day)}. It's synced to everyone with"
-        " Google Calendar birthday sync."
+        " birthday calendar sync."
     )
 
 
@@ -130,5 +130,5 @@ async def clear_birthday(
         deleted = birthday_crud.delete_birthday(session, birthday_user_id)
     if not deleted:
         return f"{name} doesn't have a saved birthday. Nothing was removed."
-    handle_google_calendar_sync_on_birthday_change(context.context.bot.client, birthday_user_id)
+    handle_calendar_sync_on_birthday_change(context.context.bot.client, birthday_user_id)
     return f"Removed {name}'s birthday."

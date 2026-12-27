@@ -33,9 +33,7 @@ def session(test_db_session: sessionmaker[Session], mocker: MockerFixture) -> se
 
 @pytest.fixture
 def sync(mocker: MockerFixture) -> MagicMock:
-    return mocker.patch(
-        "moobot.agent.tools.birthdays.handle_google_calendar_sync_on_birthday_change"
-    )
+    return mocker.patch("moobot.agent.tools.birthdays.handle_calendar_sync_on_birthday_change")
 
 
 def _get_context() -> AgentContext:

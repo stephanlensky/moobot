@@ -1,0 +1,14 @@
+{% extends "calendar_base.html" %}
+{% block content %}
+<h1>Your calendar link is ready</h1>
+{% for feed in feeds %}
+<section>
+    {% if feeds | length > 1 %}<h2>{{ feed.title }}</h2>{% endif %}
+    <a class="button" href="{{ feed.app_url }}">Open in calendar app</a>
+    <button type="button" class="secondary" data-copy="{{ feed.url }}">Copy link</button>
+    <input class="feed-url" value="{{ feed.url }}" aria-label="{{ feed.title }} link" readonly>
+</section>
+{% endfor %}
+<p class="note">If the first button does nothing, copy the link and look for "add calendar from URL" or "subscribe" in your calendar app.</p>
+<p class="note">Keep this link private, and save it now: it won't be shown again. Your app decides how often to check for changes, so updates may take up to a day or so.</p>
+{% endblock %}

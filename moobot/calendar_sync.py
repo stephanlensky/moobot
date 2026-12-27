@@ -4,86 +4,110 @@ import logging
 from asyncio import run_coroutine_threadsafe
 from collections.abc import Callable
 from threading import Lock, Thread
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, Protocol
 
 import discord
-import google.auth.exceptions
 from discord import Member, User
+from google.auth.exceptions import RefreshError
+from sqlalchemy.orm import Session as SessionCls
 
 from moobot.constants import (
-    GOOGLE_CALENDAR_SYNC_ALREADY_ENABLED_DM,
-    GOOGLE_CALENDAR_SYNC_DISABLE_DM,
-    GOOGLE_CALENDAR_SYNC_ENABLE_DM_TEMPLATE,
-    GOOGLE_CALENDAR_SYNC_NOT_ENABLED_DM,
-    GOOGLE_CALENDAR_SYNC_SETUP_COMPLETE_DM,
-    GOOGLE_CALENDAR_SYNC_TOKEN_NOT_AUTHORIZED,
+    CALENDAR_SYNC_ALREADY_ENABLED_DM,
+    CALENDAR_SYNC_DISABLE_DM,
+    CALENDAR_SYNC_ENABLE_DM_TEMPLATE,
+    CALENDAR_SYNC_FEED_DM_TEMPLATE,
+    CALENDAR_SYNC_NOT_AUTHORIZED_DM,
+    CALENDAR_SYNC_NOT_ENABLED_DM,
+    CALENDAR_SYNC_SETUP_COMPLETE_DM,
 )
 from moobot.db.crud.birthdays import get_birthday, get_birthdays
-from moobot.db.crud.google import (
+from moobot.db.crud.caldav import get_caldav_user
+from moobot.db.crud.calendar_events import get_calendar_events
+from moobot.db.crud.calendar_sync import (
     add_calendar_sync,
-    delete_api_user,
     delete_calendar_sync,
-    get_api_user_by_user_id,
-    get_calendar_id,
+    delete_user_calendar_syncs,
+    get_calendar_provider,
     get_calendar_sync,
     get_calendar_syncs,
-    set_calendar_id,
+    set_calendar_sync_needs_sync,
     set_calendar_sync_setup_finished,
 )
+from moobot.db.crud.google import get_api_user_by_user_id
 from moobot.db.models import (
-    GoogleCalendarSync,
-    GoogleCalendarType,
+    CalendarProvider,
+    CalendarType,
     MoobloomEvent,
     MoobloomEventAttendanceType,
-    MoobloomEventRSVP,
 )
 from moobot.db.session import Session
-from moobot.util.google import (
+from moobot.exceptions import CalendarAuthorizationError
+from moobot.util.caldav import CaldavClient
+from moobot.util.calendar_event import (
+    CalendarEvent,
     build_birthday_event,
-    build_gcalendar_event,
-    calendar_exists,
-    cancel_gcalendar_event,
-    create_calendar,
+    build_calendar_event,
     get_birthday_event_id,
-    get_calendar_service,
-    get_google_auth_url,
-    set_gcalendar_event,
+    get_event_id,
+    is_calendar_event_id,
 )
+from moobot.util.calendar_links import (
+    create_calendar_setup_url,
+    create_token,
+    get_calendar_feed_url,
+    get_token_hash,
+)
+from moobot.util.encryption import decrypt
+from moobot.util.google import GoogleCalendarClient, get_google_auth_url
 from moobot.util.time import today as local_today
 
 if TYPE_CHECKING:
-    from googleapiclient._apis.calendar.v3.resources import CalendarResource  # type: ignore
-    from googleapiclient._apis.calendar.v3.schemas import Event  # type: ignore
-
     from moobot.discord.discord_bot import DiscordBot
 
 _logger = logging.getLogger(__name__)
 
 CALENDAR_SYNC_LABELS = {
-    GoogleCalendarType.EVENTS: "Google Calendar sync",
-    GoogleCalendarType.BIRTHDAYS: "Google Calendar birthday sync",
+    CalendarType.EVENTS: "calendar sync",
+    CalendarType.BIRTHDAYS: "birthday calendar sync",
 }
 CALENDAR_SYNC_DESCRIPTIONS = {
-    GoogleCalendarType.EVENTS: "your RSVPs",
-    GoogleCalendarType.BIRTHDAYS: "everyone's birthdays",
+    CalendarType.EVENTS: "your RSVPs",
+    CalendarType.BIRTHDAYS: "everyone's birthdays",
+}
+CALENDAR_PROVIDER_NAMES = {
+    CalendarProvider.GOOGLE: "Google Calendar",
+    CalendarProvider.CALDAV: "calendar server",
 }
 
-SetEvents = Callable[["CalendarResource", str], None]
 
-_calendar_id_locks: dict[tuple[int, GoogleCalendarType], Lock] = {}
-_calendar_id_locks_lock = Lock()
+class CalendarClient(Protocol):
+    def close(self) -> None: ...
+
+    def get_or_create_calendar(self, calendar_type: CalendarType) -> str: ...
+
+    def get_event_ids(self, calendar_id: str) -> list[str]: ...
+
+    def set_event(self, calendar_id: str, event: CalendarEvent) -> None: ...
+
+    def delete_event(self, calendar_id: str, event_id: str) -> None: ...
 
 
-def get_calendar_id_lock(user_id: int, calendar_type: GoogleCalendarType) -> Lock:
-    with _calendar_id_locks_lock:
-        return _calendar_id_locks.setdefault((user_id, calendar_type), Lock())
+UpdateCalendar = Callable[[CalendarClient, str], None]
+
+_calendar_locks: dict[tuple[int, CalendarType], Lock] = {}
+_calendar_locks_lock = Lock()
 
 
-def start_thread(target: Callable[..., None], *args: Any) -> None:
+def get_calendar_lock(user_id: int, calendar_type: CalendarType) -> Lock:
+    with _calendar_locks_lock:
+        return _calendar_locks.setdefault((user_id, calendar_type), Lock())
+
+
+def start_thread(target: Callable[..., object], *args: Any) -> None:
     Thread(target=target, args=args, daemon=True).start()
 
 
-def has_calendar_sync(user_id: int, calendar_type: GoogleCalendarType) -> bool:
+def has_calendar_sync(user_id: int, calendar_type: CalendarType) -> bool:
     with Session() as session:
         return get_calendar_sync(session, user_id, calendar_type) is not None
 
@@ -103,213 +127,284 @@ def get_display_name(client: discord.Client, user_id: int) -> str:
     return f"User {user_id}"
 
 
-def get_or_create_calendar_id(
-    service: CalendarResource, user_id: int, calendar_type: GoogleCalendarType
-) -> str:
-    with get_calendar_id_lock(user_id, calendar_type), Session() as session:
-        calendar_id = get_calendar_id(session, user_id, calendar_type)
-        if calendar_id is None or not calendar_exists(service, calendar_id):
-            _logger.debug(f"Creating new {calendar_type.value} calendar for user {user_id}")
-            calendar_id = create_calendar(service, calendar_type)
-            set_calendar_id(session, user_id, calendar_type, calendar_id)
-        return calendar_id
+def update_birthday_names(client: discord.Client) -> None:
+    with Session() as session:
+        for birthday in get_birthdays(session):
+            user_id = int(birthday.user_id)
+            user = get_guild_member(client, user_id) or client.get_user(user_id)
+            if user is not None and birthday.display_name != user.display_name:
+                birthday.display_name = user.display_name
+        session.commit()
 
 
-async def send_token_not_authorized_dm(client: discord.Client, user_id: int) -> None:
+async def send_not_authorized_dm(
+    client: discord.Client, user_id: int, provider: CalendarProvider
+) -> None:
     user = await client.fetch_user(user_id)
-    await user.send(GOOGLE_CALENDAR_SYNC_TOKEN_NOT_AUTHORIZED.format(name=user.display_name))
+    await user.send(
+        CALENDAR_SYNC_NOT_AUTHORIZED_DM.format(
+            name=user.display_name, provider=CALENDAR_PROVIDER_NAMES[provider]
+        )
+    )
+
+
+def get_calendar_client(
+    session: SessionCls, user_id: int, provider: CalendarProvider
+) -> CalendarClient | None:
+    if provider == CalendarProvider.GOOGLE:
+        api_user = get_api_user_by_user_id(session, user_id)
+        if api_user is None:
+            raise CalendarAuthorizationError(f"No Google authorization for user {user_id}")
+        return GoogleCalendarClient(api_user)
+    if provider == CalendarProvider.CALDAV:
+        caldav_user = get_caldav_user(session, user_id)
+        if caldav_user is None:
+            raise CalendarAuthorizationError(f"No CalDAV login for user {user_id}")
+        return CaldavClient(
+            caldav_user.calendar_home_url,
+            caldav_user.username,
+            decrypt(caldav_user.encrypted_password),
+        )
+    return None
+
+
+def _update_calendar(
+    user_id: int,
+    calendar_type: CalendarType,
+    provider: CalendarProvider,
+    update_calendar: UpdateCalendar,
+) -> bool:
+    with Session() as session:
+        calendar_client = get_calendar_client(session, user_id, provider)
+    if calendar_client is None:
+        return False
+    try:
+        update_calendar(calendar_client, calendar_client.get_or_create_calendar(calendar_type))
+    finally:
+        calendar_client.close()
+    return True
 
 
 def sync_calendar(
-    client: discord.Client, user_id: int, calendar_type: GoogleCalendarType, set_events: SetEvents
-) -> None:
-    with Session() as session:
-        api_user = get_api_user_by_user_id(session, user_id)
-        if api_user is None or get_calendar_sync(session, user_id, calendar_type) is None:
-            return
-
-    calendar_service = get_calendar_service(api_user)
-    try:
-        calendar_id = get_or_create_calendar_id(calendar_service, user_id, calendar_type)
-        set_events(calendar_service, calendar_id)
-    except google.auth.exceptions.RefreshError:
-        _logger.exception(f"Auth error while syncing calendar for user {user_id}. Removing user.")
+    client: discord.Client,
+    user_id: int,
+    calendar_type: CalendarType,
+    update_calendar: UpdateCalendar,
+) -> bool:
+    with get_calendar_lock(user_id, calendar_type):
         with Session() as session:
-            delete_api_user(session, user_id)
-        run_coroutine_threadsafe(send_token_not_authorized_dm(client, user_id), client.loop)
-    except Exception:
-        _logger.exception(f"Error while syncing {calendar_type.value} calendar for user {user_id}")
+            calendar_sync = get_calendar_sync(session, user_id, calendar_type)
+            if calendar_sync is None:
+                return False
+            provider = CalendarProvider(calendar_sync.provider)
+
+        try:
+            return _update_calendar(user_id, calendar_type, provider, update_calendar)
+        except RefreshError, CalendarAuthorizationError:
+            _logger.exception(f"Auth error while syncing calendar for user {user_id}")
+            with Session() as session:
+                delete_user_calendar_syncs(session, user_id)
+            run_coroutine_threadsafe(send_not_authorized_dm(client, user_id, provider), client.loop)
+        except Exception:
+            _logger.exception(f"Error syncing {calendar_type.value} calendar for user {user_id}")
+            with Session() as session:
+                set_calendar_sync_needs_sync(session, user_id, calendar_type, True)
+        return False
 
 
-def set_gcalendar_events(gcalendar_events: list[Event]) -> SetEvents:
-    def set_events(service: CalendarResource, calendar_id: str) -> None:
-        for gcalendar_event in gcalendar_events:
-            set_gcalendar_event(service, calendar_id, gcalendar_event)
+def sync_all_events(client: discord.Client, user_id: int, calendar_type: CalendarType) -> bool:
+    def update_calendar(calendar_client: CalendarClient, calendar_id: str) -> None:
+        with Session() as session:
+            events = get_calendar_events(session, user_id, calendar_type)
+        event_ids = {event.id for event in events}
+        for event_id in calendar_client.get_event_ids(calendar_id):
+            if is_calendar_event_id(event_id) and event_id not in event_ids:
+                calendar_client.delete_event(calendar_id, event_id)
 
-    return set_events
+        today = local_today()
+        upcoming_events = [event for event in events if event.is_upcoming(today)]
+        _logger.info(f"Syncing {len(upcoming_events)} {calendar_type.value} for user {user_id}")
+        for event in upcoming_events:
+            calendar_client.set_event(calendar_id, event)
+
+        with Session() as session:
+            set_calendar_sync_needs_sync(session, user_id, calendar_type, False)
+
+    return sync_calendar(client, user_id, calendar_type, update_calendar)
 
 
-def handle_google_calendar_sync_on_rsvp(
+def get_set_event(event: CalendarEvent) -> UpdateCalendar:
+    return lambda calendar_client, calendar_id: calendar_client.set_event(calendar_id, event)
+
+
+def get_delete_event(event_id: str) -> UpdateCalendar:
+    return lambda calendar_client, calendar_id: calendar_client.delete_event(calendar_id, event_id)
+
+
+def handle_calendar_sync_on_rsvp(
     client: discord.Client,
     user: Member | User,
     event: MoobloomEvent,
     rsvp_type: MoobloomEventAttendanceType,
 ) -> None:
-    if not has_calendar_sync(user.id, GoogleCalendarType.EVENTS):
-        return
+    with Session() as session:
+        calendar_sync = get_calendar_sync(session, user.id, CalendarType.EVENTS)
+        if calendar_sync is None or calendar_sync.provider == CalendarProvider.FEED:
+            return
 
-    _logger.debug(
-        f"Handling Google calendar sync for user {user.name}'s RSVP {rsvp_type} to {event.name}"
-    )
-    gcalendar_event = build_gcalendar_event(event, rsvp_type)
-    start_thread(
-        sync_calendar,
-        client,
-        user.id,
-        GoogleCalendarType.EVENTS,
-        set_gcalendar_events([gcalendar_event]),
-    )
+    _logger.debug(f"Handling calendar sync for {user.name}'s RSVP {rsvp_type} to {event.name}")
+    if rsvp_type == MoobloomEventAttendanceType.NO:
+        update_calendar = get_delete_event(get_event_id(event))
+    else:
+        update_calendar = get_set_event(build_calendar_event(event, rsvp_type))
+    start_thread(sync_calendar, client, user.id, CalendarType.EVENTS, update_calendar)
 
 
-def get_birthday_gcalendar_event(
-    client: discord.Client, user_id: int, month: int, day: int
-) -> Event:
-    return build_birthday_event(user_id, get_display_name(client, user_id), month, day)
-
-
-def handle_google_calendar_sync_on_birthday_change(client: discord.Client, user_id: int) -> None:
+def handle_calendar_sync_on_birthday_change(client: discord.Client, user_id: int) -> None:
+    update_birthday_names(client)
     with Session() as session:
         subscriber_ids = [
-            int(s.user_id) for s in get_calendar_syncs(session, GoogleCalendarType.BIRTHDAYS)
+            int(s.user_id)
+            for s in get_calendar_syncs(session, CalendarType.BIRTHDAYS)
+            if s.provider != CalendarProvider.FEED
         ]
         birthday = get_birthday(session, user_id)
-        month_and_day = (birthday.month, birthday.day) if birthday is not None else None
+        if birthday is not None:
+            update_calendar = get_set_event(build_birthday_event(birthday))
+        else:
+            update_calendar = get_delete_event(get_birthday_event_id(user_id))
     if not subscriber_ids:
         return
 
     _logger.info(f"Syncing birthday change for user {user_id} to {len(subscriber_ids)} calendars")
-    set_events: SetEvents
-    if month_and_day is not None:
-        gcalendar_event = get_birthday_gcalendar_event(client, user_id, *month_and_day)
-        set_events = set_gcalendar_events([gcalendar_event])
-    else:
-        gcalendar_event_id = get_birthday_event_id(user_id)
-
-        def set_events(service: CalendarResource, calendar_id: str) -> None:
-            cancel_gcalendar_event(service, calendar_id, gcalendar_event_id)
-
-    start_thread(sync_birthday_change, client, subscriber_ids, set_events)
+    start_thread(sync_birthday_change, client, subscriber_ids, update_calendar)
 
 
 def sync_birthday_change(
-    client: discord.Client, subscriber_ids: list[int], set_events: SetEvents
+    client: discord.Client, subscriber_ids: list[int], update_calendar: UpdateCalendar
 ) -> None:
     for subscriber_id in subscriber_ids:
-        sync_calendar(client, subscriber_id, GoogleCalendarType.BIRTHDAYS, set_events)
-
-
-def sync_existing_rsvps(client: discord.Client, user_id: int) -> None:
-    with Session() as session:
-        rsvps: list[MoobloomEventRSVP] = (
-            session.query(MoobloomEventRSVP)
-            .join(MoobloomEventRSVP.event)
-            .filter(MoobloomEventRSVP.user_id == str(user_id))
-            .filter(MoobloomEventRSVP.attendance_type != MoobloomEventAttendanceType.NO)
-            .filter(MoobloomEvent.deleted == False)
-            .filter(MoobloomEvent.end_date >= local_today())
-            .order_by(MoobloomEvent.start_date)
-            .all()
-        )
-        gcalendar_events = [
-            build_gcalendar_event(rsvp.event, MoobloomEventAttendanceType(rsvp.attendance_type))
-            for rsvp in rsvps
-        ]
-    _logger.info(f"Adding Google Calendar events for {len(gcalendar_events)} existing RSVPs")
-    sync_calendar(
-        client, user_id, GoogleCalendarType.EVENTS, set_gcalendar_events(gcalendar_events)
-    )
-
-
-def sync_all_birthdays(client: discord.Client, user_id: int) -> None:
-    with Session() as session:
-        birthdays = [(int(b.user_id), b.month, b.day) for b in get_birthdays(session)]
-    gcalendar_events = [
-        get_birthday_gcalendar_event(client, birthday_user_id, month, day)
-        for birthday_user_id, month, day in birthdays
-    ]
-    _logger.info(f"Adding Google Calendar events for {len(gcalendar_events)} birthdays")
-    sync_calendar(
-        client, user_id, GoogleCalendarType.BIRTHDAYS, set_gcalendar_events(gcalendar_events)
-    )
+        sync_calendar(client, subscriber_id, CalendarType.BIRTHDAYS, update_calendar)
 
 
 def complete_calendar_sync_setup(
-    client: discord.Client, sync_id: int, user_id: int, calendar_type: GoogleCalendarType
+    client: discord.Client, user_id: int, calendar_type: CalendarType, provider: CalendarProvider
 ) -> None:
     _logger.info(f"Completing {calendar_type.value} calendar sync setup for user {user_id}")
-    if calendar_type == GoogleCalendarType.EVENTS:
-        sync_existing_rsvps(client, user_id)
-    else:
-        sync_all_birthdays(client, user_id)
+    if provider != CalendarProvider.FEED and not sync_all_events(client, user_id, calendar_type):
+        return
 
     with Session() as session:
-        if session.get(GoogleCalendarSync, sync_id) is None:
-            _logger.info(f"Calendar sync {sync_id} was removed during setup")
+        calendar_sync = get_calendar_sync(session, user_id, calendar_type)
+        if calendar_sync is None or calendar_sync.provider != provider:
+            _logger.info(f"Calendar sync for user {user_id} was changed during setup")
             return
-        set_calendar_sync_setup_finished(session, sync_id)
+        set_calendar_sync_setup_finished(session, calendar_sync)
 
     discord_user = run_coroutine_threadsafe(client.fetch_user(user_id), client.loop).result()
     run_coroutine_threadsafe(
         discord_user.send(
-            GOOGLE_CALENDAR_SYNC_SETUP_COMPLETE_DM.format(label=CALENDAR_SYNC_LABELS[calendar_type])
+            CALENDAR_SYNC_SETUP_COMPLETE_DM.format(
+                label=CALENDAR_SYNC_LABELS[calendar_type],
+                setup_url=create_calendar_setup_url(user_id, calendar_type),
+            ),
+            suppress_embeds=True,
         ),
         client.loop,
     ).result()
     _logger.info(f"Done {calendar_type.value} calendar sync setup for user {user_id}")
 
 
-def complete_unfinished_google_calendar_setups(bot: DiscordBot) -> None:
+def complete_unfinished_calendar_setups(bot: DiscordBot) -> None:
     with Session() as session:
         unfinished_syncs = [
-            (s.id, int(s.user_id), GoogleCalendarType(s.calendar_type))
-            for s in get_calendar_syncs(session, setup_finished=False)
+            (int(s.user_id), CalendarType(s.calendar_type), CalendarProvider(s.provider))
+            for s in get_calendar_syncs(session, setup_finished=False, needs_sync=False)
         ]
 
-    for sync_id, user_id, calendar_type in unfinished_syncs:
-        complete_calendar_sync_setup(bot.client, sync_id, user_id, calendar_type)
+    for user_id, calendar_type, provider in unfinished_syncs:
+        complete_calendar_sync_setup(bot.client, user_id, calendar_type, provider)
 
 
-async def enable_calendar_sync(user: Member | User, calendar_type: GoogleCalendarType) -> None:
+def retry_failed_calendar_syncs(bot: DiscordBot) -> None:
+    with Session() as session:
+        failed_syncs = [
+            (
+                int(s.user_id),
+                CalendarType(s.calendar_type),
+                CalendarProvider(s.provider),
+                s.setup_finished,
+            )
+            for s in get_calendar_syncs(session, needs_sync=True)
+        ]
+
+    for user_id, calendar_type, provider, setup_finished in failed_syncs:
+        if setup_finished:
+            sync_all_events(bot.client, user_id, calendar_type)
+        else:
+            complete_calendar_sync_setup(bot.client, user_id, calendar_type, provider)
+
+
+async def enable_calendar_sync(user: Member | User, calendar_type: CalendarType) -> None:
     label = CALENDAR_SYNC_LABELS[calendar_type]
     with Session() as session:
         if get_calendar_sync(session, user.id, calendar_type) is not None:
             _logger.info(f"{label} already enabled for {user.display_name}")
-            await user.send(GOOGLE_CALENDAR_SYNC_ALREADY_ENABLED_DM.format(label=label))
+            await user.send(CALENDAR_SYNC_ALREADY_ENABLED_DM.format(label=label))
             return
-        if get_api_user_by_user_id(session, user.id) is not None:
+        provider = get_calendar_provider(session, user.id)
+        if provider in (CalendarProvider.GOOGLE, CalendarProvider.CALDAV):
             _logger.info(f"Enabling {label} for {user.display_name} with existing authorization")
-            add_calendar_sync(session, user.id, calendar_type)
+            add_calendar_sync(session, user.id, calendar_type, provider)
             return
+
+    if provider == CalendarProvider.FEED:
+        await enable_calendar_feed(user, calendar_type)
+        return
 
     _logger.info(f"Sending {label} authorization link to {user.display_name}")
     await user.send(
-        GOOGLE_CALENDAR_SYNC_ENABLE_DM_TEMPLATE.format(
+        CALENDAR_SYNC_ENABLE_DM_TEMPLATE.format(
             label=label,
             auth_url=get_google_auth_url(user.id, calendar_type),
             description=CALENDAR_SYNC_DESCRIPTIONS[calendar_type],
+            setup_url=create_calendar_setup_url(user.id, calendar_type),
         ),
         suppress_embeds=True,
     )
 
 
+async def enable_calendar_feed(user: Member | User, calendar_type: CalendarType) -> None:
+    label = CALENDAR_SYNC_LABELS[calendar_type]
+    _logger.info(f"Sending {label} feed link to {user.display_name}")
+    feed_token = create_token()
+    await user.send(
+        CALENDAR_SYNC_FEED_DM_TEMPLATE.format(
+            label=label,
+            feed_url=get_calendar_feed_url(feed_token),
+            setup_url=create_calendar_setup_url(user.id, calendar_type),
+        ),
+        suppress_embeds=True,
+    )
+    with Session() as session:
+        add_calendar_sync(
+            session,
+            user.id,
+            calendar_type,
+            CalendarProvider.FEED,
+            feed_token_hash=get_token_hash(feed_token),
+            setup_finished=True,
+        )
+
+
 async def disable_calendar_sync(
-    user: Member | User, calendar_type: GoogleCalendarType, notify_if_not_enabled: bool = False
+    user: Member | User, calendar_type: CalendarType, notify_if_not_enabled: bool = False
 ) -> None:
     label = CALENDAR_SYNC_LABELS[calendar_type]
     with Session() as session:
         disabled = delete_calendar_sync(session, user.id, calendar_type)
     if disabled:
         _logger.info(f"Disabled {label} for {user.display_name}")
-        await user.send(GOOGLE_CALENDAR_SYNC_DISABLE_DM.format(label=label))
+        await user.send(CALENDAR_SYNC_DISABLE_DM.format(label=label))
     elif notify_if_not_enabled:
-        await user.send(GOOGLE_CALENDAR_SYNC_NOT_ENABLED_DM.format(label=label))
+        await user.send(CALENDAR_SYNC_NOT_ENABLED_DM.format(label=label))

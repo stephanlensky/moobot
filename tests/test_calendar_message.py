@@ -6,7 +6,7 @@ from discord import Member, PartialEmoji
 from pytest_mock import MockerFixture
 from sqlalchemy.orm import Session, sessionmaker
 
-from moobot.db.models import GoogleCalendarType
+from moobot.db.models import CalendarType
 from moobot.discord.discord_bot import ReactionAction
 from moobot.events import add_calendar_reaction_handler, update_calendar_message
 
@@ -63,12 +63,12 @@ def _react(action: ReactionAction, emoji: PartialEmoji) -> Member:
 @pytest.mark.parametrize(
     ("emoji", "calendar_type"),
     [
-        (GOOGLE_CALENDAR_EMOJI, GoogleCalendarType.EVENTS),
-        (BIRTHDAY_EMOJI, GoogleCalendarType.BIRTHDAYS),
+        (GOOGLE_CALENDAR_EMOJI, CalendarType.EVENTS),
+        (BIRTHDAY_EMOJI, CalendarType.BIRTHDAYS),
     ],
 )
 def test_calendar_reaction__added__enables_matching_sync(
-    sync: MagicMock, emoji: PartialEmoji, calendar_type: GoogleCalendarType
+    sync: MagicMock, emoji: PartialEmoji, calendar_type: CalendarType
 ) -> None:
     user = _react(ReactionAction.ADDED, emoji)
 
@@ -80,12 +80,12 @@ def test_calendar_reaction__added__enables_matching_sync(
 @pytest.mark.parametrize(
     ("emoji", "calendar_type"),
     [
-        (GOOGLE_CALENDAR_EMOJI, GoogleCalendarType.EVENTS),
-        (BIRTHDAY_EMOJI, GoogleCalendarType.BIRTHDAYS),
+        (GOOGLE_CALENDAR_EMOJI, CalendarType.EVENTS),
+        (BIRTHDAY_EMOJI, CalendarType.BIRTHDAYS),
     ],
 )
 def test_calendar_reaction__removed__disables_matching_sync(
-    sync: MagicMock, emoji: PartialEmoji, calendar_type: GoogleCalendarType
+    sync: MagicMock, emoji: PartialEmoji, calendar_type: CalendarType
 ) -> None:
     user = _react(ReactionAction.REMOVED, emoji)
 
@@ -114,9 +114,8 @@ def test_update_calendar_message__birthday_sync_on_same_line_and_reaction_added(
 
     content = calendar_channel.send.await_args.kwargs["content"]
     assert (
-        f"*To enable automatic syncing of events to Google Calendar, react with"
-        f" {GOOGLE_CALENDAR_EMOJI}. To sync everyone's birthdays to Google Calendar, react with"
-        " 🎂.*"
+        "*To enable automatic syncing of events to Google Calendar (or another calendar app), react"
+        f" with {GOOGLE_CALENDAR_EMOJI}. To sync everyone's birthdays, react with 🎂.*"
     ) in content.splitlines()
     added_reactions = [call.args[0] for call in calendar_message.add_reaction.await_args_list]
     assert "🎂" in added_reactions

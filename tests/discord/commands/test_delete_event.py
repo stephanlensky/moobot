@@ -34,8 +34,8 @@ def test_delete_event__existing_event__deletes_it_and_refreshes_events(
     delete_event_announcement = mocker.patch(
         "moobot.discord.commands.delete_event.delete_event_announcement", AsyncMock()
     )
-    delete_google_calendar_event = mocker.patch(
-        "moobot.discord.commands.delete_event.delete_google_calendar_event", AsyncMock()
+    delete_calendar_event = mocker.patch(
+        "moobot.discord.commands.delete_event.delete_calendar_event", AsyncMock()
     )
     initialize_events = mocker.patch(
         "moobot.discord.commands.delete_event.initialize_events", AsyncMock()
@@ -53,7 +53,7 @@ def test_delete_event__existing_event__deletes_it_and_refreshes_events(
     assert deleted_event is not None
     assert deleted_event.name == "Hayride"
     delete_event_announcement.assert_awaited_once()
-    delete_google_calendar_event.assert_awaited_once_with(bot, 5, ANY)
+    delete_calendar_event.assert_awaited_once_with(bot, 5, ANY)
     initialize_events.assert_awaited_once_with(bot)
     with session() as db_session:
         event = db_session.get_one(MoobloomEvent, event_id)

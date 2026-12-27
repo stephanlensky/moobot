@@ -48,6 +48,11 @@ class Settings(BaseSettings):
     google_client_secret: str
     google_redirect_uri_host: str
 
+    # CalDAV setup is only offered when an encryption key is set
+    caldav_encryption_key: str | None = None
+    # hosts that may resolve to private addresses
+    caldav_private_hosts: list[str] = []
+
     # conversational agent
     litellm_base_url: str = "http://litellm.litellm.svc.cluster.local/v1"
     litellm_api_key: str | None = None

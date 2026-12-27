@@ -33,7 +33,7 @@ from moobot.constants import (
     AGENT_REPLY_ALLOWED_MENTIONS,
 )
 from moobot.db.crud.events import get_event_by_id
-from moobot.db.models import GoogleCalendarType, MoobloomEvent
+from moobot.db.models import CalendarType, MoobloomEvent
 from moobot.db.session import Session
 from moobot.discord.commands.create_event import create_event
 from moobot.discord.commands.delete_event import delete_event
@@ -50,8 +50,8 @@ if TYPE_CHECKING:
 _logger = logging.getLogger(__name__)
 
 CALENDAR_SYNC_NAMES = {
-    GoogleCalendarType.EVENTS: "event sync",
-    GoogleCalendarType.BIRTHDAYS: "birthday sync",
+    CalendarType.EVENTS: "event sync",
+    CalendarType.BIRTHDAYS: "birthday sync",
 }
 
 
@@ -333,7 +333,7 @@ class CalendarSyncView(AgentActionView):
         bot: DiscordBot,
         author_id: int,
         original_message: Message,
-        calendar_type: GoogleCalendarType,
+        calendar_type: CalendarType,
         label: str,
     ) -> None:
         super().__init__(bot, author_id, original_message, f"{label}: {calendar_type.value}")
@@ -371,7 +371,7 @@ class StartCalendarSyncView(CalendarSyncView):
         bot: DiscordBot,
         author_id: int,
         original_message: Message,
-        calendar_type: GoogleCalendarType,
+        calendar_type: CalendarType,
     ) -> None:
         super().__init__(bot, author_id, original_message, calendar_type, "Start calendar sync")
 
@@ -392,7 +392,7 @@ class StopCalendarSyncView(CalendarSyncView):
         bot: DiscordBot,
         author_id: int,
         original_message: Message,
-        calendar_type: GoogleCalendarType,
+        calendar_type: CalendarType,
     ) -> None:
         super().__init__(bot, author_id, original_message, calendar_type, "Stop calendar sync")
 

@@ -22,6 +22,9 @@ dependencies = [
     "openai-agents>=0.24.0",
     "boto3>=1.43.118",
     "pillow>=13.0.0",
+    "icalendar>=7.3.3",
+    "cryptography>=50.0.1",
+    "httpx>=0.28.1",
 ]
 
 [dependency-groups]
@@ -80,5 +83,6 @@ env = [
     "GOOGLE_CLIENT_ID=test",
     "GOOGLE_PROJECT_ID=test",
     "GOOGLE_CLIENT_SECRET=test",
-    "GOOGLE_REDIRECT_URI_HOST=test",
+    "GOOGLE_REDIRECT_URI_HOST=https://moobot.example",
+    "CALDAV_ENCRYPTION_KEY=MDEyMzQ1Njc4OTAxMjM0NTY3ODkwMTIzNDU2Nzg5MDE=",
 ]

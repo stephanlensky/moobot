@@ -2,24 +2,31 @@ from datetime import timedelta
 
 from discord import AllowedMentions
 
-GOOGLE_CALENDAR_SYNC_ENABLE_DM_TEMPLATE = (
+CALENDAR_SYNC_ENABLE_DM_TEMPLATE = (
     "**Mooooo!** :cow:\n\nTo finish setting up {label},"
     " [authorize access to your Google account]({auth_url}).\n\nAfter authorizing access,"
     " {description} will be automatically synced to your Google Calendar."
+    "\n\n-# Don't use Google Calendar? [Set up a different app]({setup_url})"
 )
-GOOGLE_CALENDAR_SYNC_ALREADY_ENABLED_DM = (
+CALENDAR_SYNC_FEED_DM_TEMPLATE = (
+    "**Mooooo!** :cow:\n\nHere's your link for {label}. Add it to your calendar app the same way as"
+    " the last one, and keep it private:\n{feed_url}"
+    "\n\n-# [Use a different app]({setup_url})"
+)
+CALENDAR_SYNC_ALREADY_ENABLED_DM = (
     "Hm... {label} is already enabled, so I won't do anything. To disable it, remove your reaction"
     " on the calendar page or ask me to stop it."
 )
-GOOGLE_CALENDAR_SYNC_NOT_ENABLED_DM = "Hm... {label} isn't enabled, so there's nothing to disable."
-GOOGLE_CALENDAR_SYNC_DISABLE_DM = "{label} has been successfully disabled."
-GOOGLE_CALENDAR_SYNC_SETUP_COMPLETE_DM = "{label} has been set up successfully."
-GOOGLE_CALENDAR_SYNC_TOKEN_NOT_AUTHORIZED = (
-    "Hi {name}, I just tried syncing to your Google Calendar, but it seems like Moobot's"
-    " authorization to your Google account has either expired or been revoked, so all of your"
-    " Google Calendar syncing has been disabled.\n\nIf you would like to continue syncing to"
-    " Google Calendar, please reauthorize Moobot by removing and re-adding your reaction on the"
-    " calendar page, or by asking me to set up sync again."
+CALENDAR_SYNC_NOT_ENABLED_DM = "Hm... {label} isn't enabled, so there's nothing to disable."
+CALENDAR_SYNC_DISABLE_DM = "Your {label} has been successfully disabled."
+CALENDAR_SYNC_SETUP_COMPLETE_DM = (
+    "Your {label} has been set up successfully.\n\n-# [Use a different app]({setup_url})"
+)
+CALENDAR_SYNC_NOT_AUTHORIZED_DM = (
+    "Hi {name}, I just tried syncing to your {provider}, but it seems like Moobot's authorization"
+    " has either expired or been revoked, so all of your calendar syncing has been disabled.\n\nIf"
+    " you would like to continue syncing, please set it up again by removing and re-adding your"
+    " reaction on the calendar page, or by asking me to set up sync again."
 )
 
 DISCORD_MESSAGE_LENGTH_LIMIT = 2000

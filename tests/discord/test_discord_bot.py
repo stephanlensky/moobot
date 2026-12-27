@@ -92,5 +92,9 @@ def test_on_ready__called_again__registers_each_scheduler_job_once(mocker: Mocke
 
     assert asyncio.run(get_job_ids_after_two_on_ready_calls()) == (
         ["initialize_events"],
-        ["complete_unfinished_google_calendar_setups"],
+        [
+            "complete_unfinished_calendar_setups",
+            "retry_failed_calendar_syncs",
+            "update_birthday_names",
+        ],
     )

@@ -21,7 +21,7 @@ from moobot.constants import (
     AGENT_NOT_YOUR_BUTTON_MESSAGES,
     AGENT_REPLY_ALLOWED_MENTIONS,
 )
-from moobot.db.models import GoogleCalendarType, MoobloomEvent
+from moobot.db.models import CalendarType, MoobloomEvent
 from moobot.discord.commands.update_event import UpdateEventError
 from moobot.discord.views.agent_action import (
     AgentActionView,
@@ -698,13 +698,13 @@ def test_start_calendar_sync_view__click__enables_sync_confirms_and_adds_note(
     interaction = _get_interaction()
 
     async def click() -> StartCalendarSyncView:
-        view = StartCalendarSyncView(bot, AUTHOR_ID, original_message, GoogleCalendarType.BIRTHDAYS)
+        view = StartCalendarSyncView(bot, AUTHOR_ID, original_message, CalendarType.BIRTHDAYS)
         await view.start.callback(interaction)
         return view
 
     view = _run(click)
 
-    enable.assert_awaited_once_with(interaction.user, GoogleCalendarType.BIRTHDAYS)
+    enable.assert_awaited_once_with(interaction.user, CalendarType.BIRTHDAYS)
     interaction.response.edit_message.assert_awaited_once_with(view=view)
     assert [button.disabled for button in _get_buttons(view)] == [True]
     _assert_confirmation_reply(
@@ -712,7 +712,7 @@ def test_start_calendar_sync_view__click__enables_sync_confirms_and_adds_note(
     )
     assert _get_note(bot) == (
         f"{NOTE_PREFIX} {_get_author(AUTHOR_ID)} clicked the button and got a DM to finish setting"
-        " up Google Calendar birthday sync."
+        " up birthday calendar sync."
     )
 
 
@@ -725,19 +725,18 @@ def test_stop_calendar_sync_view__click__disables_sync_confirms_and_adds_note(
     interaction = _get_interaction()
 
     async def click() -> StopCalendarSyncView:
-        view = StopCalendarSyncView(bot, AUTHOR_ID, original_message, GoogleCalendarType.EVENTS)
+        view = StopCalendarSyncView(bot, AUTHOR_ID, original_message, CalendarType.EVENTS)
         await view.stop_sync.callback(interaction)
         return view
 
     _run(click)
 
     disable.assert_awaited_once_with(
-        interaction.user, GoogleCalendarType.EVENTS, notify_if_not_enabled=True
+        interaction.user, CalendarType.EVENTS, notify_if_not_enabled=True
     )
     _assert_confirmation_reply(original_message, AGENT_CALENDAR_SYNC_STOPPED_MESSAGES, "event sync")
     assert _get_note(bot) == (
-        f"{NOTE_PREFIX} {_get_author(AUTHOR_ID)} clicked the button and turned off Google Calendar"
-        " sync."
+        f"{NOTE_PREFIX} {_get_author(AUTHOR_ID)} clicked the button and turned off calendar sync."
     )
 
 
@@ -753,7 +752,7 @@ def test_start_calendar_sync_view__dm_forbidden__sends_ephemeral_error(
     interaction = _get_interaction()
 
     async def click() -> None:
-        view = StartCalendarSyncView(bot, AUTHOR_ID, original_message, GoogleCalendarType.EVENTS)
+        view = StartCalendarSyncView(bot, AUTHOR_ID, original_message, CalendarType.EVENTS)
         await view.start.callback(interaction)
 
     _run(click)
@@ -775,11 +774,11 @@ def test_start_calendar_sync_view__easter_egg__enables_sync_for_clicker(
 
     async def click() -> None:
         view = StartCalendarSyncView(
-            _get_bot(), AUTHOR_ID, _get_original_message(), GoogleCalendarType.EVENTS
+            _get_bot(), AUTHOR_ID, _get_original_message(), CalendarType.EVENTS
         )
         assert await view.interaction_check(interaction)
         await view.start.callback(interaction)
 
     _run(click)
 
-    enable.assert_awaited_once_with(interaction.user, GoogleCalendarType.EVENTS)
+    enable.assert_awaited_once_with(interaction.user, CalendarType.EVENTS)

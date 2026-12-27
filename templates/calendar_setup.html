@@ -1,0 +1,36 @@
+{% extends "calendar_base.html" %}
+{% block content %}
+<h1>Add {{ title }} to your calendar</h1>
+<p>Works with Apple Calendar, Outlook, Thunderbird and most others.</p>
+<form method="post" action="{{ setup_path }}/feed">
+    <button type="submit">Get my calendar link</button>
+</form>
+{% if has_feed %}
+<p class="note">You already have a link. Getting a new one stops the old one from working.</p>
+{% endif %}
+<p class="note">Keep this link private. Your app decides how often to check for changes, so updates may take up to a day or so.</p>
+{% if is_caldav_enabled %}
+<details {% if caldav_error %}open{% endif %}>
+    <summary>Advanced: connect a CalDAV server</summary>
+    <p class="note">Moobot adds its own calendar to your server and updates it right away.</p>
+    {% if caldav_error %}
+    <p class="error" role="alert">{{ caldav_error }}</p>
+    {% endif %}
+    <form method="post" action="{{ setup_path }}/caldav">
+        <label>Server address
+            <input name="address" value="{{ address }}" placeholder="https://dav.example.com" autocapitalize="none" autocomplete="off" required>
+        </label>
+        <label>Username
+            <input name="username" value="{{ username }}" autocapitalize="none" autocomplete="off" required>
+        </label>
+        <label>App password
+            <input name="password" type="password" autocomplete="off" required>
+        </label>
+        <button type="submit">Connect</button>
+    </form>
+</details>
+{% endif %}
+<form method="post" action="{{ setup_path }}/google">
+    <button type="submit" class="link">Use Google Calendar instead</button>
+</form>
+{% endblock %}

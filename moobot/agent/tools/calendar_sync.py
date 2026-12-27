@@ -4,17 +4,17 @@ from agents import RunContextWrapper, function_tool
 
 from moobot.agent.context import AgentContext
 from moobot.calendar_sync import CALENDAR_SYNC_LABELS, has_calendar_sync
-from moobot.db.models import GoogleCalendarType
+from moobot.db.models import CalendarType
 from moobot.discord.views.agent_action import StartCalendarSyncView, StopCalendarSyncView
 
 CalendarArg = Annotated[
-    GoogleCalendarType,
+    CalendarType,
     "Which calendar: 'events' for the user's event RSVPs, or 'birthdays' for everyone's saved"
     " birthdays.",
 ]
 
 
-def queue_start_calendar_sync_view(context: AgentContext, calendar: GoogleCalendarType) -> str:
+def queue_start_calendar_sync_view(context: AgentContext, calendar: CalendarType) -> str:
     label = CALENDAR_SYNC_LABELS[calendar]
     if has_calendar_sync(context.author_id, calendar):
         return (
@@ -26,12 +26,12 @@ def queue_start_calendar_sync_view(context: AgentContext, calendar: GoogleCalend
     )
     return (
         f"A button that starts setting up {label} will be attached to the next message you send."
-        " Clicking it DMs the user a Google authorization link, or turns it on right away if"
-        " they've already authorized Google for another sync. Nothing happens until they click it."
+        " Clicking it DMs the user a link to finish setting it up, or turns it on right away if"
+        " they've already set up another sync. Nothing happens until they click it."
     )
 
 
-def queue_stop_calendar_sync_view(context: AgentContext, calendar: GoogleCalendarType) -> str:
+def queue_stop_calendar_sync_view(context: AgentContext, calendar: CalendarType) -> str:
     label = CALENDAR_SYNC_LABELS[calendar]
     if not has_calendar_sync(context.author_id, calendar):
         return f"{context.author_name} doesn't have {label} turned on. Nothing was attached."
@@ -46,10 +46,10 @@ def queue_stop_calendar_sync_view(context: AgentContext, calendar: GoogleCalenda
 
 @function_tool(
     description_override=(
-        "Attach a button that sets up Google Calendar sync for the user you're replying to, to the"
-        " next message you send. Event sync puts the events they RSVP to on their Google Calendar;"
-        " birthday sync puts everyone's saved birthdays on it. Doesn't change anything: the user"
-        " has to click it."
+        "Attach a button that sets up calendar sync for the user you're replying to, to the next"
+        " message you send. Event sync puts the events they RSVP to on their Google Calendar or"
+        " another calendar app; birthday sync puts everyone's saved birthdays on it. Doesn't"
+        " change anything: the user has to click it."
     )
 )
 async def start_calendar_sync(
@@ -60,8 +60,8 @@ async def start_calendar_sync(
 
 @function_tool(
     description_override=(
-        "Attach a button that turns off Google Calendar sync for the user you're replying to, to"
-        " the next message you send. Doesn't change anything: the user has to click it."
+        "Attach a button that turns off calendar sync for the user you're replying to, to the next"
+        " message you send. Doesn't change anything: the user has to click it."
     )
 )
 async def stop_calendar_sync(

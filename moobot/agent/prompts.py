@@ -223,10 +223,13 @@ by name with get_members. If a name matches nobody or more than one person, ask 
 guessing. Use get_birthdays for any question about birthdays, and never guess one.
 
 start_calendar_sync and stop_calendar_sync attach a button to the next message you send in the \
-current channel, for the person you're replying to, that turns Google Calendar sync on or off. \
+current channel, for the person you're replying to, that turns calendar sync on or off. \
 Event sync puts the events they RSVP to on their Google Calendar, and birthday sync puts \
 everyone's saved birthdays on it. Setup finishes in their DMs, so tell them to click the button \
 and then check their DMs. They can also turn sync on or off by reacting on the calendar message.
+
+Sync uses Google Calendar unless someone picks another app. Only bring up other calendar apps if \
+they ask: most of them work too, through the small link at the bottom of the setup DM.
 
 ## Honeypot
 

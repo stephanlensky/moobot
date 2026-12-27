@@ -22,10 +22,10 @@ from sqlalchemy.orm import joinedload
 from moobot.calendar_sync import (
     disable_calendar_sync,
     enable_calendar_sync,
-    handle_google_calendar_sync_on_rsvp,
+    handle_calendar_sync_on_rsvp,
 )
 from moobot.db.models import (
-    GoogleCalendarType,
+    CalendarType,
     MoobloomEvent,
     MoobloomEventAttendanceType,
     MoobloomEventRSVP,
@@ -186,7 +186,7 @@ async def update_out_of_sync_events(client: discord.Client) -> None:
         for event in events:
             _logger.info(f"Updating out-of-sync event {event.name}")
             await update_event_announcement(client, event)
-            await update_event_google_calendar_events(client, event)
+            await update_event_calendar_events(client, event)
             await update_event_channel_introduction(client, event)
             event.out_of_sync = False
 
@@ -205,10 +205,10 @@ async def update_event_announcement(client: discord.Client, event: MoobloomEvent
     await message.edit(embed=build_event_announcement_embed(event))
 
 
-async def update_event_google_calendar_events(client: discord.Client, event: MoobloomEvent) -> None:
+async def update_event_calendar_events(client: discord.Client, event: MoobloomEvent) -> None:
     for rsvp in event.rsvps:
         user = await client.fetch_user(int(rsvp.user_id))
-        handle_google_calendar_sync_on_rsvp(
+        handle_calendar_sync_on_rsvp(
             client, user, event, MoobloomEventAttendanceType(rsvp.attendance_type)
         )
 
@@ -291,9 +291,9 @@ async def update_calendar_message(client: discord.Client) -> None:
         client, settings.google_calendar_sync_react_emoji_name
     )
     google_calendar_sync_react_section = (
-        "To enable automatic syncing of events to Google Calendar, react with"
-        f" {google_calendar_sync_react_emoji}. To sync everyone's birthdays to Google Calendar,"
-        f" react with {settings.google_calendar_birthday_sync_react_emoji}."
+        "To enable automatic syncing of events to Google Calendar (or another calendar app), react"
+        f" with {google_calendar_sync_react_emoji}. To sync everyone's birthdays, react with"
+        f" {settings.google_calendar_birthday_sync_react_emoji}."
     )
 
     message_content = (
@@ -385,8 +385,8 @@ async def add_calendar_reaction_handler(bot: DiscordBot) -> None:
             _logger.info(f"Removing all events role to user {user.name}")
             await user.remove_roles(role)  # type: ignore
 
-    async def handle_google_calendar_sync_react(
-        action: ReactionAction, calendar_type: GoogleCalendarType, user: Member
+    async def handle_calendar_sync_react(
+        action: ReactionAction, calendar_type: CalendarType, user: Member
     ) -> None:
         _logger.info(
             f"Reaction for {calendar_type.value} calendar sync {action.value} by"
@@ -405,9 +405,9 @@ async def add_calendar_reaction_handler(bot: DiscordBot) -> None:
         if emoji == all_events_react_emoji:
             await handle_all_events_react(action, emoji, user)
         elif emoji == google_calendar_sync_react_emoji:
-            await handle_google_calendar_sync_react(action, GoogleCalendarType.EVENTS, user)
+            await handle_calendar_sync_react(action, CalendarType.EVENTS, user)
         elif emoji.name == settings.google_calendar_birthday_sync_react_emoji:
-            await handle_google_calendar_sync_react(action, GoogleCalendarType.BIRTHDAYS, user)
+            await handle_calendar_sync_react(action, CalendarType.BIRTHDAYS, user)
 
     bot.reaction_handlers[calendar_message.id] = on_calendar_message_reaction
     _logger.info("Registered reaction handler for calendar message")
@@ -505,8 +505,8 @@ async def handle_rsvp(
                 await channel.set_permissions(
                     user, overwrite=PermissionOverwrite(read_messages=True)
                 )
-            # sync to gcalendar if necessary
-            handle_google_calendar_sync_on_rsvp(client, user, event, rsvp_type)
+            # sync to the user's calendar if necessary
+            handle_calendar_sync_on_rsvp(client, user, event, rsvp_type)
             # remove reactions from other rsvp types
             message = await announcement_channel.fetch_message(int(event.announcement_message_id))  # type: ignore
             if message is None:
@@ -532,9 +532,7 @@ async def handle_rsvp(
                     _logger.info(f"Removing {user.name} from event channel {channel.name}")
                     await channel.set_permissions(user, overwrite=None)
                 # removing reaction is equivalent to RSVPing "No" for the purposes of calendar sync
-                handle_google_calendar_sync_on_rsvp(
-                    client, user, event, MoobloomEventAttendanceType.NO
-                )
+                handle_calendar_sync_on_rsvp(client, user, event, MoobloomEventAttendanceType.NO)
 
         # update list of RSVPs in private event channel intro message
         if event.channel_introduction_message_id is not None:

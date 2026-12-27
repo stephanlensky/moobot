@@ -6,7 +6,7 @@ from typing import TYPE_CHECKING
 
 from discord import Interaction
 
-from moobot.calendar_sync import handle_google_calendar_sync_on_rsvp
+from moobot.calendar_sync import handle_calendar_sync_on_rsvp
 from moobot.db.crud.events import get_event_by_id
 from moobot.db.models import MoobloomEvent, MoobloomEventAttendanceType
 from moobot.db.session import Session
@@ -62,7 +62,7 @@ async def delete_event(bot: DiscordBot, event_id: int, user_id: int) -> Moobloom
         _logger.info(f"Deleting event {event.name} ({event.id})")
         await delete_event_announcement(bot.client, event)
         for rsvp in event.rsvps:
-            create_task(delete_google_calendar_event(bot, int(rsvp.user_id), event))
+            create_task(delete_calendar_event(bot, int(rsvp.user_id), event))
 
         event.deleted = True
         event.updated_by = str(user_id)
@@ -72,6 +72,6 @@ async def delete_event(bot: DiscordBot, event_id: int, user_id: int) -> Moobloom
     return event
 
 
-async def delete_google_calendar_event(bot: DiscordBot, user_id: int, event: MoobloomEvent) -> None:
+async def delete_calendar_event(bot: DiscordBot, user_id: int, event: MoobloomEvent) -> None:
     user = await bot.client.fetch_user(user_id)
-    handle_google_calendar_sync_on_rsvp(bot.client, user, event, MoobloomEventAttendanceType.NO)
+    handle_calendar_sync_on_rsvp(bot.client, user, event, MoobloomEventAttendanceType.NO)

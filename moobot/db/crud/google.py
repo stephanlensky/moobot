@@ -1,11 +1,10 @@
 from sqlalchemy.orm import Session
 
 from moobot.db.models import (
+    CalendarType,
     GoogleApiAuthSession,
     GoogleApiUser,
     GoogleCalendar,
-    GoogleCalendarSync,
-    GoogleCalendarType,
 )
 
 
@@ -14,7 +13,7 @@ def create_auth_session(
     state: str,
     code_verifier: str,
     user_id: int,
-    calendar_type: GoogleCalendarType,
+    calendar_type: CalendarType,
     commit: bool = True,
 ) -> None:
     session.add(
@@ -58,77 +57,7 @@ def get_api_user_by_user_id(session: Session, user_id: int) -> GoogleApiUser | N
     return session.query(GoogleApiUser).filter(GoogleApiUser.user_id == str(user_id)).first()
 
 
-def delete_api_user(session: Session, user_id: int, commit: bool = True) -> None:
-    session.query(GoogleCalendarSync).filter(GoogleCalendarSync.user_id == str(user_id)).delete()
-    session.query(GoogleApiUser).filter(GoogleApiUser.user_id == str(user_id)).delete()
-    if commit:
-        session.commit()
-
-
-def get_calendar_sync(
-    session: Session, user_id: int, calendar_type: GoogleCalendarType
-) -> GoogleCalendarSync | None:
-    return (
-        session.query(GoogleCalendarSync)
-        .filter(
-            GoogleCalendarSync.user_id == str(user_id),
-            GoogleCalendarSync.calendar_type == calendar_type,
-        )
-        .first()
-    )
-
-
-def get_calendar_syncs(
-    session: Session,
-    calendar_type: GoogleCalendarType | None = None,
-    setup_finished: bool | None = None,
-) -> list[GoogleCalendarSync]:
-    query = session.query(GoogleCalendarSync)
-    if calendar_type is not None:
-        query = query.filter(GoogleCalendarSync.calendar_type == calendar_type)
-    if setup_finished is not None:
-        query = query.filter(GoogleCalendarSync.setup_finished == setup_finished)
-    return query.order_by(GoogleCalendarSync.id).all()
-
-
-def add_calendar_sync(
-    session: Session, user_id: int, calendar_type: GoogleCalendarType, commit: bool = True
-) -> None:
-    if get_calendar_sync(session, user_id, calendar_type) is None:
-        session.add(GoogleCalendarSync(user_id=str(user_id), calendar_type=calendar_type))
-    if commit:
-        session.commit()
-
-
-def delete_calendar_sync(
-    session: Session, user_id: int, calendar_type: GoogleCalendarType, commit: bool = True
-) -> bool:
-    calendar_sync = get_calendar_sync(session, user_id, calendar_type)
-    if calendar_sync is None:
-        return False
-    session.delete(calendar_sync)
-    session.flush()
-    if (
-        session.query(GoogleCalendarSync).filter(GoogleCalendarSync.user_id == str(user_id)).first()
-        is None
-    ):
-        session.query(GoogleApiUser).filter(GoogleApiUser.user_id == str(user_id)).delete()
-    if commit:
-        session.commit()
-    return True
-
-
-def set_calendar_sync_setup_finished(session: Session, sync_id: int, commit: bool = True) -> None:
-    calendar_sync = session.get(GoogleCalendarSync, sync_id)
-    if calendar_sync is not None:
-        calendar_sync.setup_finished = True
-    if commit:
-        session.commit()
-
-
-def get_calendar_id(
-    session: Session, user_id: int, calendar_type: GoogleCalendarType
-) -> str | None:
+def get_calendar_id(session: Session, user_id: int, calendar_type: CalendarType) -> str | None:
     calendar = (
         session.query(GoogleCalendar)
         .filter(
@@ -142,7 +71,7 @@ def get_calendar_id(
 def set_calendar_id(
     session: Session,
     user_id: int,
-    calendar_type: GoogleCalendarType,
+    calendar_type: CalendarType,
     calendar_id: str,
     commit: bool = True,
 ) -> None:

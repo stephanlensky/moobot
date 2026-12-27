@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import logging
-from datetime import date, timedelta
+from datetime import date, datetime
 from typing import TYPE_CHECKING
 
 import google_auth_oauthlib.flow
@@ -9,18 +9,17 @@ from google.oauth2.credentials import Credentials
 from googleapiclient.discovery import build
 from googleapiclient.errors import HttpError
 
-from moobot.db.crud.google import create_auth_session
-from moobot.db.models import (
-    GoogleApiUser,
-    GoogleCalendarType,
-    MoobloomEvent,
-    MoobloomEventAttendanceType,
-)
+from moobot.db.crud.google import create_auth_session, get_calendar_id, set_calendar_id
+from moobot.db.models import CalendarType, GoogleApiUser
 from moobot.db.session import Session
 from moobot.settings import get_settings
+from moobot.util.calendar_event import CalendarEvent, get_calendar_name
 
 if TYPE_CHECKING:
-    from googleapiclient._apis.calendar.v3.resources import CalendarResource  # type: ignore
+    from googleapiclient._apis.calendar.v3.resources import (  # type: ignore
+        CalendarResource,
+        EventsHttpRequest,
+    )
     from googleapiclient._apis.calendar.v3.schemas import (  # type: ignore
         Calendar,
         Event,
@@ -43,9 +42,6 @@ CLIENT_CONFIG = {
 
 SCOPES = ["https://www.googleapis.com/auth/calendar.app.created"]
 
-# a leap year, so that february 29 birthdays have a valid start date
-BIRTHDAY_START_YEAR = 2000
-
 
 def _get_flow(code_verifier: str | None = None) -> google_auth_oauthlib.flow.Flow:
     flow = google_auth_oauthlib.flow.Flow.from_client_config(
@@ -56,7 +52,7 @@ def _get_flow(code_verifier: str | None = None) -> google_auth_oauthlib.flow.Flo
     return flow
 
 
-def get_google_auth_url(user_id: int, calendar_type: GoogleCalendarType) -> str:
+def get_google_auth_url(user_id: int, calendar_type: CalendarType) -> str:
     flow = _get_flow()
     authorization_url, state = flow.authorization_url(
         # Enable offline access so that you can refresh an access token without
@@ -102,87 +98,36 @@ def calendar_exists(service: CalendarResource, calendar_id: str) -> bool:
     return True
 
 
-def get_calendar_name(calendar_type: GoogleCalendarType) -> str:
-    if calendar_type == GoogleCalendarType.BIRTHDAYS:
-        return settings.google_calendar_sync_birthday_calendar_name
-    return settings.google_calendar_sync_calendar_name
-
-
-def create_calendar(service: CalendarResource, calendar_type: GoogleCalendarType) -> str:
+def create_calendar(service: CalendarResource, calendar_type: CalendarType) -> str:
     calendar: Calendar = {"summary": get_calendar_name(calendar_type)}
     created_calendar = service.calendars().insert(body=calendar).execute()
     return created_calendar["id"]
 
 
-def _build_gcalendar_event_id(event: MoobloomEvent) -> str:
-    return f"moob{event.id}"
+def _get_gcalendar_time(value: date | datetime) -> EventDateTime:
+    if isinstance(value, datetime):
+        return {"dateTime": value.isoformat(), "timeZone": settings.tz}
+    return {"date": value.isoformat()}
 
 
-def build_gcalendar_event(
-    event: MoobloomEvent, attendance_type: MoobloomEventAttendanceType
-) -> Event:
-    start: EventDateTime
-    if event.start_time:
-        start = {"dateTime": event.start_time.isoformat(), "timeZone": settings.tz}
-    else:
-        start = {"date": event.start_date.isoformat()}
-
-    end: EventDateTime
-    if event.end_time:
-        end = {"dateTime": event.end_time.isoformat(), "timeZone": settings.tz}
-    elif event.start_time:  # no end time defined, assume end of day
-        end = {
-            "dateTime": event.start_time.replace(hour=23, minute=59).isoformat(),
-            "timeZone": settings.tz,
-        }
-    else:
-        # gcal end dates are exclusive, so for multi day events add 1 day to the (inclusive) stored time
-        if event.start_date != event.end_date:
-            end = {"date": (event.end_date + timedelta(days=1)).isoformat()}
-        else:
-            end = {"date": event.end_date.isoformat()}
-
+def build_gcalendar_event(event: CalendarEvent) -> Event:
     gcalendar_event: Event = {
-        "id": _build_gcalendar_event_id(event),
+        "id": event.id,
         "summary": event.name,
-        "start": start,
-        "end": end,
-        "status": {
-            MoobloomEventAttendanceType.YES: "confirmed",
-            MoobloomEventAttendanceType.MAYBE: "tentative",
-            MoobloomEventAttendanceType.NO: "cancelled",
-        }[attendance_type],
+        "start": _get_gcalendar_time(event.start),
+        "end": _get_gcalendar_time(event.end),
+        "transparency": "opaque" if event.is_busy else "transparent",
+        "status": "tentative" if event.is_tentative else "confirmed",
     }
     if event.location is not None:
         gcalendar_event["location"] = event.location
     if event.description is not None:
         gcalendar_event["description"] = event.description
+    if event.recurrence is not None:
+        gcalendar_event["recurrence"] = [f"RRULE:{event.recurrence}"]
 
     _logger.debug(f"Built Google Calendar event: {gcalendar_event}")
     return gcalendar_event
-
-
-def get_birthday_event_id(user_id: int) -> str:
-    # google event ids only allow the characters a-v and 0-9
-    return f"moobb{user_id}"
-
-
-def build_birthday_event(user_id: int, name: str, month: int, day: int) -> Event:
-    start_date = date(BIRTHDAY_START_YEAR, month, day)
-    recurrence = (
-        "RRULE:FREQ=YEARLY;BYMONTH=2;BYMONTHDAY=-1"
-        if (month, day) == (2, 29)
-        else "RRULE:FREQ=YEARLY"
-    )
-    return {
-        "id": get_birthday_event_id(user_id),
-        "summary": f"🎂 {name}'s birthday",
-        "start": {"date": start_date.isoformat()},
-        "end": {"date": (start_date + timedelta(days=1)).isoformat()},
-        "recurrence": [recurrence],
-        "transparency": "transparent",
-        "status": "confirmed",
-    }
 
 
 def get_gcalendar_event(
@@ -233,3 +178,40 @@ def cancel_gcalendar_event(
         calendarId=calendar_id, eventId=gcalendar_event_id, body=existing_event
     ).execute()
     _logger.debug(f"Cancelled Google Calendar event {gcalendar_event_id}")
+
+
+def get_gcalendar_event_ids(service: CalendarResource, calendar_id: str) -> list[str]:
+    gcalendar_event_ids: list[str] = []
+    request: EventsHttpRequest | None = service.events().list(calendarId=calendar_id)
+    while request is not None:
+        response = request.execute()
+        gcalendar_event_ids.extend(event["id"] for event in response.get("items", []))
+        request = service.events().list_next(request, response)
+    return gcalendar_event_ids
+
+
+class GoogleCalendarClient:
+    def __init__(self, user: GoogleApiUser) -> None:
+        self.user_id = int(user.user_id)
+        self.service = get_calendar_service(user)
+
+    def close(self) -> None:
+        self.service.close()
+
+    def get_or_create_calendar(self, calendar_type: CalendarType) -> str:
+        with Session() as session:
+            calendar_id = get_calendar_id(session, self.user_id, calendar_type)
+            if calendar_id is None or not calendar_exists(self.service, calendar_id):
+                _logger.debug(f"Creating new {calendar_type.value} calendar for {self.user_id}")
+                calendar_id = create_calendar(self.service, calendar_type)
+                set_calendar_id(session, self.user_id, calendar_type, calendar_id)
+            return calendar_id
+
+    def get_event_ids(self, calendar_id: str) -> list[str]:
+        return get_gcalendar_event_ids(self.service, calendar_id)
+
+    def set_event(self, calendar_id: str, event: CalendarEvent) -> None:
+        set_gcalendar_event(self.service, calendar_id, build_gcalendar_event(event))
+
+    def delete_event(self, calendar_id: str, event_id: str) -> None:
+        cancel_gcalendar_event(self.service, calendar_id, event_id)

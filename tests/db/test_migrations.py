@@ -77,9 +77,7 @@ def test_upgrade__calendar_sync_types__backfills_existing_event_sync(
         text("SELECT user_id, calendar_type, calendar_id FROM googlecalendar ORDER BY user_id")
     ).fetchall() == [("1", "events", "calendar-1"), ("3", "events", "calendar-3")]
     assert connection.execute(
-        text(
-            "SELECT user_id, calendar_type, setup_finished FROM googlecalendarsync ORDER BY user_id"
-        )
+        text("SELECT user_id, calendar_type, setup_finished FROM calendarsync ORDER BY user_id")
     ).fetchall() == [("1", "events", 1), ("2", "events", 0)]
     assert connection.execute(
         text("SELECT calendar_type FROM googleapiauthsession")
@@ -93,3 +91,32 @@ def test_upgrade__calendar_sync_types__backfills_existing_event_sync(
     assert connection.execute(
         text("SELECT user_id, calendar_id FROM googlecalendar ORDER BY user_id")
     ).fetchall() == [("1", "calendar-1"), ("3", "calendar-3")]
+
+
+def test_upgrade__calendar_providers__keeps_existing_google_syncs(connection: Connection) -> None:
+    _upgrade(connection, "4741e17741c7")
+    connection.execute(
+        text(
+            "INSERT INTO googlecalendarsync (user_id, calendar_type, setup_finished, created_at)"
+            " VALUES ('1', 'birthdays', 1, '2026-01-01 00:00:00')"
+        )
+    )
+
+    _upgrade(connection, "head")
+
+    assert connection.execute(
+        text(
+            "SELECT user_id, calendar_type, provider, setup_finished, needs_sync FROM calendarsync"
+        )
+    ).fetchall() == [("1", "birthdays", "google", 1, 0)]
+    connection.execute(
+        text(
+            "INSERT INTO calendarsync (user_id, calendar_type, provider, setup_finished,"
+            " needs_sync, created_at)"
+            " VALUES ('2', 'events', 'feed', 1, 0, '2026-01-01 00:00:00')"
+        )
+    )
+
+    _downgrade(connection, "4741e17741c7")
+
+    assert connection.execute(text("SELECT user_id FROM googlecalendarsync")).fetchall() == [("1",)]

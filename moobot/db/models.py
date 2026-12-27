@@ -129,21 +129,56 @@ class GoogleApiUser(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime, default=func.now())
 
 
-class GoogleCalendarType(str, Enum):
+class CalendarType(str, Enum):
     EVENTS = "events"
     BIRTHDAYS = "birthdays"
 
 
-class GoogleCalendarSync(Base):
-    __tablename__ = "googlecalendarsync"
+class CalendarProvider(str, Enum):
+    GOOGLE = "google"
+    CALDAV = "caldav"
+    FEED = "feed"
+
+
+class CalendarSync(Base):
+    __tablename__ = "calendarsync"
     __table_args__ = (UniqueConstraint("user_id", "calendar_type"),)
 
     id: Mapped[int] = mapped_column(primary_key=True)
     user_id: Mapped[str]
     calendar_type: Mapped[str]
+    # all of a user's syncs always have the same provider
+    provider: Mapped[str]
+    feed_token_hash: Mapped[str | None] = mapped_column(unique=True)
 
     # Discord bot server must send a DM and create the existing events before setup is finished
     setup_finished: Mapped[bool] = mapped_column(default=False)
+    # set when a sync fails, until the whole calendar has been synced again
+    needs_sync: Mapped[bool] = mapped_column(default=False)
+
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=func.now())
+
+
+class CalendarSetupSession(Base):
+    __tablename__ = "calendarsetupsession"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    token_hash: Mapped[str] = mapped_column(unique=True)
+    user_id: Mapped[str]
+    calendar_type: Mapped[str]
+    expires_at: Mapped[datetime] = mapped_column(DateTime)
+
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=func.now())
+
+
+class CaldavUser(Base):
+    __tablename__ = "caldavuser"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    user_id: Mapped[str] = mapped_column(unique=True)
+    calendar_home_url: Mapped[str]
+    username: Mapped[str]
+    encrypted_password: Mapped[str]
 
     created_at: Mapped[datetime] = mapped_column(DateTime, default=func.now())
 
@@ -167,6 +202,8 @@ class Birthday(Base):
     user_id: Mapped[str] = mapped_column(unique=True)
     month: Mapped[int]
     day: Mapped[int]
+    # the web server can't look up names on Discord, so the bot saves them here
+    display_name: Mapped[str | None]
 
     created_at: Mapped[datetime] = mapped_column(DateTime, default=func.now())
     updated_at: Mapped[datetime] = mapped_column(DateTime, default=func.now(), onupdate=func.now())

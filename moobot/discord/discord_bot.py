@@ -21,7 +21,11 @@ from discord import (
 
 from moobot.agent.history import is_bot_mentioned
 from moobot.agent.worker import AgentWorker
-from moobot.calendar_sync import complete_unfinished_google_calendar_setups
+from moobot.calendar_sync import (
+    complete_unfinished_calendar_setups,
+    retry_failed_calendar_syncs,
+    update_birthday_names,
+)
 from moobot.db.session import Session
 from moobot.discord.commands.agent import agent_group
 from moobot.discord.commands.create_event import create_event_cmd
@@ -69,11 +73,27 @@ class DiscordBot:
             next_run_time=local_now(),
         )
         self.threadpool_scheduler.add_job(
-            complete_unfinished_google_calendar_setups,
-            id="complete_unfinished_google_calendar_setups",
+            complete_unfinished_calendar_setups,
+            id="complete_unfinished_calendar_setups",
             replace_existing=True,
             args=(self,),
             trigger=IntervalTrigger(seconds=10),
+            next_run_time=local_now(),
+        )
+        self.threadpool_scheduler.add_job(
+            retry_failed_calendar_syncs,
+            id="retry_failed_calendar_syncs",
+            replace_existing=True,
+            args=(self,),
+            trigger=IntervalTrigger(minutes=5),
+            next_run_time=local_now(),
+        )
+        self.threadpool_scheduler.add_job(
+            update_birthday_names,
+            id="update_birthday_names",
+            replace_existing=True,
+            args=(self.client,),
+            trigger=IntervalTrigger(minutes=5),
             next_run_time=local_now(),
         )
         for guild in self.client.guilds:
