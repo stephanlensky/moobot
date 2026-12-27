@@ -108,7 +108,7 @@ def test_get_instructions__explains_send_message() -> None:
     instructions = get_instructions()
 
     assert "The user only sees messages you send with the send_message tool" in instructions
-    assert "at most 3 messages per turn" in instructions
+    assert "at most 10 messages per turn" in instructions
     assert "An image from draw_image counts as one of them" in instructions
     assert "you're proud of every picture" in instructions
     assert '"mrw at the party"' in instructions

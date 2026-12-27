@@ -87,9 +87,9 @@ def test_send_message__over_limit__returns_error_without_sending() -> None:
 
     result = _invoke(send_message, context, "one more")
 
-    assert result.startswith("Error: you already sent 3 messages this turn")
+    assert result.startswith("Error: you already sent 10 messages this turn")
     assert "Nothing was sent" in result
-    assert message.reply.await_count + message.channel.send.await_count == 3
+    assert message.reply.await_count + message.channel.send.await_count == AGENT_SEND_MESSAGE_LIMIT
     assert len(context.sent_messages) == AGENT_SEND_MESSAGE_LIMIT
 
 
@@ -98,15 +98,20 @@ def test_send_message__parallel_calls__never_exceed_limit() -> None:
 
     async def invoke_all() -> list[str]:
         return await asyncio.gather(
-            *(_invoke_async(send_message, context, f"moo {index}") for index in range(5))
+            *(
+                _invoke_async(send_message, context, f"moo {index}")
+                for index in range(AGENT_SEND_MESSAGE_LIMIT + 2)
+            )
         )
 
     results = asyncio.run(invoke_all())
 
-    assert sum(result.startswith("Sent as message ") for result in results) == 3
+    assert sum(result.startswith("Sent as message ") for result in results) == (
+        AGENT_SEND_MESSAGE_LIMIT
+    )
     assert sum(result.startswith("Error:") for result in results) == 2
     message.reply.assert_awaited_once()
-    assert message.channel.send.await_count == 2
+    assert message.channel.send.await_count == AGENT_SEND_MESSAGE_LIMIT - 1
 
 
 def test_send_message__empty_text__returns_error_without_sending() -> None:
@@ -214,5 +219,5 @@ def test_send_message__other_channels__count_toward_limit() -> None:
 
     result = _invoke(send_message, context, "one more")
 
-    assert result.startswith("Error: you already sent 3 messages this turn")
+    assert result.startswith("Error: you already sent 10 messages this turn")
     message.reply.assert_not_awaited()

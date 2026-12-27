@@ -57,7 +57,7 @@ class Settings(BaseSettings):
     litellm_base_url: str = "http://litellm.litellm.svc.cluster.local/v1"
     litellm_api_key: str | None = None
     agent_model: str = "openrouter/deepseek/deepseek-v4.1-flash-1214"
-    agent_max_turns: int = 10
+    agent_max_turns: int = 20
     agent_blocked_channel_ids: list[int] = []
 
     # s3 storage for agent transcripts
