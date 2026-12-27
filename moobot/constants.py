@@ -99,7 +99,7 @@ AGENT_SEND_MESSAGE_REMINDER = (
     " so the user saw nothing. Call the send_message tool now with the message you want them to"
     ' see, then write just "Done."'
 )
-AGENT_SEND_MESSAGE_LIMIT = 10
+AGENT_SEND_MESSAGE_LIMIT = 30
 AGENT_SEND_MESSAGE_RETRY_LIMIT = 2
 AGENT_REACTION_LIMIT = 20
 AGENT_REACTION_USER_LIMIT = 50
