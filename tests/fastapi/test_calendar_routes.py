@@ -138,6 +138,26 @@ def test_setup_page__no_encryption_key__hides_and_rejects_caldav(
     caldav_client.set_calendar_home_url.assert_not_called()
 
 
+@pytest.mark.parametrize("path", ["/feed", "/caldav"])
+def test_setup__reloading_submitted_form__redirects_to_setup_page(
+    web: TestClient, db_session: sessionmaker[Session], path: str
+) -> None:
+    url = create_calendar_setup_url(USER_ID, EVENTS)
+
+    response = web.get(url + path)
+
+    assert response.status_code == 303
+    assert BASE_URL + response.headers["Location"] == url
+    assert _get_syncs(db_session) == {}
+
+
+def test_connected_page__unknown_token__shows_expired_page(web: TestClient) -> None:
+    response = web.get("/calendar_setup/unknown/connected")
+
+    assert response.status_code == 404
+    assert "This link has expired" in response.text
+
+
 @pytest.mark.parametrize("path", ["", "/feed", "/google", "/caldav"])
 @pytest.mark.parametrize("is_expired", [False, True])
 def test_setup__unknown_or_expired_token__shows_expired_page(
@@ -228,9 +248,13 @@ def test_connect_caldav__google_user__moves_both_syncs_and_encrypts_password(
 ) -> None:
     _add_google_syncs(db_session)
 
-    response = web.post(f"{create_calendar_setup_url(USER_ID, EVENTS)}/caldav", data=CALDAV_FORM)
+    url = create_calendar_setup_url(USER_ID, EVENTS)
 
-    assert "Connected!" in response.text
+    response = web.post(f"{url}/caldav", data=CALDAV_FORM)
+
+    assert response.status_code == 303
+    assert BASE_URL + response.headers["Location"] == f"{url}/connected"
+    assert "Connected!" in web.get(response.headers["Location"]).text
     caldav_client.set_calendar_home_url.assert_called_once_with("https://dav.example")
     caldav_client.get_or_create_calendar.assert_called_once_with(EVENTS)
     assert _get_syncs(db_session) == {EVENTS: CALDAV, BIRTHDAYS: CALDAV}

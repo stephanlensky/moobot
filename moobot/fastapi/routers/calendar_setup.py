@@ -69,6 +69,14 @@ def get_expired_page(request: Request) -> HTMLResponse:
     return get_page(request, "calendar_setup_expired.html", {}, status_code=404)
 
 
+def get_setup_path(request: Request) -> str:
+    return f"/calendar_setup/{request.path_params['token']}"
+
+
+def get_redirect(url: str) -> RedirectResponse:
+    return RedirectResponse(url, status_code=303, headers=PAGE_HEADERS)
+
+
 def get_setup_page(
     request: Request,
     session: Session,
@@ -82,7 +90,7 @@ def get_setup_page(
         "calendar_setup.html",
         {
             "title": CALENDAR_TITLES[calendar_type],
-            "setup_path": f"/calendar_setup/{request.path_params['token']}",
+            "setup_path": get_setup_path(request),
             "has_feed": calendar_sync is not None
             and calendar_sync.provider == CalendarProvider.FEED,
             "is_caldav_enabled": settings.caldav_encryption_key is not None,
@@ -100,6 +108,19 @@ def get_calendar_setup(
     if setup_session is None:
         return get_expired_page(request)
     return get_setup_page(request, session, setup_session)
+
+
+@router.get("/{token}/feed")
+@router.get("/{token}/caldav")
+def get_calendar_setup_redirect(request: Request) -> RedirectResponse:
+    return get_redirect(get_setup_path(request))
+
+
+@router.get("/{token}/connected")
+def get_calendar_connected(request: Request, setup_session: SetupSession) -> HTMLResponse:
+    if setup_session is None:
+        return get_expired_page(request)
+    return get_page(request, "calendar_connected.html", {})
 
 
 @router.post("/{token}/feed")
@@ -139,7 +160,7 @@ def connect_google(request: Request, setup_session: SetupSession) -> Response:
     auth_url = get_google_auth_url(
         int(setup_session.user_id), CalendarType(setup_session.calendar_type)
     )
-    return RedirectResponse(auth_url, status_code=303, headers=PAGE_HEADERS)
+    return get_redirect(auth_url)
 
 
 def get_calendar_home_url(
@@ -172,7 +193,7 @@ def connect_caldav(
     address: Annotated[str, Form()],
     username: Annotated[str, Form()],
     password: Annotated[str, Form()],
-) -> HTMLResponse:
+) -> Response:
     if setup_session is None or settings.caldav_encryption_key is None:
         return get_expired_page(request)
 
@@ -197,4 +218,4 @@ def connect_caldav(
     set_caldav_user(session, user_id, calendar_home_url, username, encrypt(password), commit=False)
     set_calendar_provider(session, user_id, calendar_type, CalendarProvider.CALDAV)
     session.commit()
-    return get_page(request, "calendar_connected.html", {})
+    return get_redirect(f"{get_setup_path(request)}/connected")
