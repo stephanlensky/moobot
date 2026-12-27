@@ -87,7 +87,7 @@ def test_send_message__over_limit__returns_error_without_sending() -> None:
 
     result = _invoke(send_message, context, "one more")
 
-    assert result.startswith("Error: you already sent 30 messages this turn")
+    assert result.startswith("Error: you already sent 10 messages this turn")
     assert "Nothing was sent" in result
     assert message.reply.await_count + message.channel.send.await_count == AGENT_SEND_MESSAGE_LIMIT
     assert len(context.sent_messages) == AGENT_SEND_MESSAGE_LIMIT
@@ -219,5 +219,5 @@ def test_send_message__other_channels__count_toward_limit() -> None:
 
     result = _invoke(send_message, context, "one more")
 
-    assert result.startswith("Error: you already sent 30 messages this turn")
+    assert result.startswith("Error: you already sent 10 messages this turn")
     message.reply.assert_not_awaited()

@@ -113,7 +113,7 @@ def test_draw_image__over_limit__returns_error() -> None:
 
     result = _invoke(context, subject="a cow", width=64, height=64, program=PROGRAM)
 
-    assert result.startswith("Error: you already sent 30 messages this turn")
+    assert result.startswith("Error: you already sent 10 messages this turn")
     message.reply.assert_not_awaited()
 
 
